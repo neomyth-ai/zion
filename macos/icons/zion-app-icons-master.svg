@@ -1,0 +1,178 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2240 1160" width="2240" height="1160" fill="none">
+  <title>Zion 2.0 — Master App Icons Vector Sheet (Test Black &amp; Production White)</title>
+  <rect width="2240" height="1160" fill="#040B15" />
+
+  <defs>
+    <!-- Shared Continuous 180°-Symmetric Origami Z Silhouette -->
+    <path id="master-z-outline" d="
+      M 392 238
+      L 754 238
+      C 796 238, 816 274, 786 312
+      L 502 638
+      L 804 638
+      C 813 638, 817 645, 811 653
+      L 724 762
+      C 710 778, 692 786, 666 786
+      L 302 786
+      C 260 786, 240 750, 270 712
+      L 554 386
+      L 252 386
+      C 243 386, 239 379, 245 371
+      L 332 262
+      C 346 246, 364 238, 392 238
+      Z
+    " />
+
+    <!-- ==================== TEST ENVIRONMENT (BLACK & MOLTEN ORANGE) ==================== -->
+    <linearGradient id="m-test-bg" x1="10%" y1="8%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#231819" />
+      <stop offset="38%" stop-color="#141318" />
+      <stop offset="78%" stop-color="#0B0D14" />
+      <stop offset="100%" stop-color="#070910" />
+    </linearGradient>
+    <radialGradient id="m-test-flare" cx="9%" cy="9%" r="58%" fx="7%" fy="7%">
+      <stop offset="0%" stop-color="#FF7A2E" stop-opacity="0.62" />
+      <stop offset="22%" stop-color="#B84A1E" stop-opacity="0.34" />
+      <stop offset="56%" stop-color="#522116" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#0B0D14" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="m-test-bounce" cx="38%" cy="62%" r="50%">
+      <stop offset="0%" stop-color="#FF6814" stop-opacity="0.18" />
+      <stop offset="65%" stop-color="#7A2404" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#090B12" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="m-test-rim" x1="4%" y1="4%" x2="92%" y2="94%">
+      <stop offset="0%" stop-color="#FFB978" stop-opacity="0.95" />
+      <stop offset="16%" stop-color="#E06626" stop-opacity="0.68" />
+      <stop offset="44%" stop-color="#524144" stop-opacity="0.36" />
+      <stop offset="100%" stop-color="#3C4458" stop-opacity="0.42" />
+    </linearGradient>
+    <linearGradient id="m-test-z-bot" x1="290" y1="726" x2="812" y2="650" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6E1800" />
+      <stop offset="28%" stop-color="#A82C00" />
+      <stop offset="62%" stop-color="#EE610A" />
+      <stop offset="88%" stop-color="#FF8E25" />
+      <stop offset="100%" stop-color="#FFC76B" />
+    </linearGradient>
+    <linearGradient id="m-test-z-diag" x1="760" y1="282" x2="256" y2="764" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7A1D00" />
+      <stop offset="22%" stop-color="#BE3700" />
+      <stop offset="54%" stop-color="#EC5D08" />
+      <stop offset="82%" stop-color="#FF9628" />
+      <stop offset="100%" stop-color="#FFD075" />
+    </linearGradient>
+    <linearGradient id="m-test-z-top" x1="246" y1="358" x2="798" y2="274" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE19C" />
+      <stop offset="22%" stop-color="#FFAD46" />
+      <stop offset="56%" stop-color="#FC6E0E" />
+      <stop offset="86%" stop-color="#D84300" />
+      <stop offset="100%" stop-color="#AC2F00" />
+    </linearGradient>
+    <linearGradient id="m-test-z-rim" x1="246" y1="238" x2="810" y2="786" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF0C4" stop-opacity="0.62" />
+      <stop offset="45%" stop-color="#FF9A3D" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#FFD082" stop-opacity="0.38" />
+    </linearGradient>
+    <filter id="m-test-z-shadow" x="-25%" y="-25%" width="150%" height="155%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="22" stdDeviation="19" flood-color="#000000" flood-opacity="0.80" />
+      <feDropShadow dx="-4" dy="8" stdDeviation="14" flood-color="#FF5900" flood-opacity="0.22" />
+    </filter>
+    <filter id="m-test-ao-top" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-6" dy="13" stdDeviation="11" flood-color="#3B0900" flood-opacity="0.82" />
+    </filter>
+    <filter id="m-test-ao-bot" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="11" dy="8" stdDeviation="11" flood-color="#3B0900" flood-opacity="0.85" />
+    </filter>
+    <clipPath id="m-test-clip">
+      <use href="#master-z-outline" />
+    </clipPath>
+
+    <!-- ==================== PRODUCTION (WARM WHITE IVORY & OBSIDIAN) ==================== -->
+    <radialGradient id="m-prod-bg" cx="16%" cy="14%" r="96%" fx="14%" fy="12%">
+      <stop offset="0%" stop-color="#FFFDFB" />
+      <stop offset="34%" stop-color="#F6EFEA" />
+      <stop offset="72%" stop-color="#DFD0C5" />
+      <stop offset="100%" stop-color="#C1AE9F" />
+    </radialGradient>
+    <linearGradient id="m-prod-rim" x1="8%" y1="6%" x2="92%" y2="94%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.96" />
+      <stop offset="46%" stop-color="#EFE6DF" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#9A8578" stop-opacity="0.55" />
+    </linearGradient>
+    <linearGradient id="m-prod-z-bot" x1="280" y1="720" x2="812" y2="670" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0B0C10" />
+      <stop offset="28%" stop-color="#14161D" />
+      <stop offset="68%" stop-color="#242630" />
+      <stop offset="100%" stop-color="#353844" />
+    </linearGradient>
+    <linearGradient id="m-prod-z-diag" x1="756" y1="278" x2="264" y2="764" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0D0F14" />
+      <stop offset="22%" stop-color="#1B1D25" />
+      <stop offset="56%" stop-color="#33333D" />
+      <stop offset="86%" stop-color="#23242C" />
+      <stop offset="100%" stop-color="#171820" />
+    </linearGradient>
+    <linearGradient id="m-prod-z-top" x1="256" y1="256" x2="798" y2="332" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#43434E" />
+      <stop offset="45%" stop-color="#2E2E38" />
+      <stop offset="82%" stop-color="#1C1E26" />
+      <stop offset="100%" stop-color="#12141B" />
+    </linearGradient>
+    <linearGradient id="m-prod-z-rim" x1="252" y1="238" x2="796" y2="786" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.24" />
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0.22" />
+    </linearGradient>
+    <filter id="m-prod-z-shadow" x="-25%" y="-25%" width="150%" height="155%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-8" dy="22" stdDeviation="17" flood-color="#5B483C" flood-opacity="0.33" />
+      <feDropShadow dx="-2" dy="6" stdDeviation="5" flood-color="#2B211B" flood-opacity="0.22" />
+    </filter>
+    <filter id="m-prod-ao-top" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-6" dy="13" stdDeviation="11" flood-color="#040508" flood-opacity="0.74" />
+    </filter>
+    <filter id="m-prod-ao-bot" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="11" dy="8" stdDeviation="11" flood-color="#040508" flood-opacity="0.78" />
+    </filter>
+    <clipPath id="m-prod-clip">
+      <use href="#master-z-outline" />
+    </clipPath>
+  </defs>
+
+  <!-- LEFT: Zion Test Environment Icon (Black & Molten Orange) -->
+  <g id="Zion-Icon-Test-Black" transform="translate(76, 68)">
+    <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#m-test-bg)" />
+    <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#m-test-flare)" />
+    <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#m-test-bounce)" />
+    <rect x="35" y="35" width="954" height="954" rx="221" stroke="url(#m-test-rim)" stroke-width="6" />
+    <g filter="url(#m-test-z-shadow)">
+      <g clip-path="url(#m-test-clip)">
+        <path d="M 220 626 L 836 626 L 836 806 L 220 806 Z" fill="url(#m-test-z-bot)" />
+        <g filter="url(#m-test-ao-bot)">
+          <path d="M 544 374 L 826 232 L 826 326 L 502 638 C 430 676, 336 726, 250 764 L 228 718 Z" fill="url(#m-test-z-diag)" />
+        </g>
+        <g filter="url(#m-test-ao-top)">
+          <path d="M 226 222 L 820 222 L 806 260 C 722 302, 630 350, 554 386 L 226 386 Z" fill="url(#m-test-z-top)" />
+        </g>
+      </g>
+      <use href="#master-z-outline" stroke="url(#m-test-z-rim)" stroke-width="2.5" />
+    </g>
+  </g>
+
+  <!-- RIGHT: Zion Production Icon (Warm White Ivory & Brushed Obsidian) -->
+  <g id="Zion-Icon-Production-White" transform="translate(1140, 68)">
+    <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#m-prod-bg)" />
+    <rect x="35" y="35" width="954" height="954" rx="221" stroke="url(#m-prod-rim)" stroke-width="6" />
+    <g filter="url(#m-prod-z-shadow)">
+      <g clip-path="url(#m-prod-clip)">
+        <path d="M 220 626 L 836 626 L 836 806 L 220 806 Z" fill="url(#m-prod-z-bot)" />
+        <g filter="url(#m-prod-ao-bot)">
+          <path d="M 544 374 L 826 232 L 826 326 L 502 638 C 430 676, 336 726, 250 764 L 228 718 Z" fill="url(#m-prod-z-diag)" />
+        </g>
+        <g filter="url(#m-prod-ao-top)">
+          <path d="M 226 222 L 820 222 L 806 260 C 722 302, 630 350, 554 386 L 226 386 Z" fill="url(#m-prod-z-top)" />
+        </g>
+      </g>
+      <use href="#master-z-outline" stroke="url(#m-prod-z-rim)" stroke-width="2.5" />
+    </g>
+  </g>
+</svg>

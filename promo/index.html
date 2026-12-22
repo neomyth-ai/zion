@@ -1,0 +1,1611 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=1920, height=1080" />
+  <title>ZION 4.1.0 — 3D Cinema Camera, Blocking &amp; AI Agent Previz Studio · NeoMyth.ai</title>
+  <script src="assets/gsap.min.js"></script>
+  <style>
+    @font-face{font-family:"Anton";src:url(assets/fonts/anton-latin-400-normal.woff2) format("woff2");font-weight:400}
+    @font-face{font-family:"Archivo";src:url(assets/fonts/archivo-latin-800-normal.woff2) format("woff2");font-weight:800;font-style:normal}
+    @font-face{font-family:"Archivo";src:url(assets/fonts/archivo-latin-900-italic.woff2) format("woff2");font-weight:900;font-style:italic}
+    @font-face{font-family:"Inter";src:url(assets/fonts/inter-latin-400-normal.woff2) format("woff2");font-weight:400}
+    @font-face{font-family:"Inter";src:url(assets/fonts/inter-latin-600-normal.woff2) format("woff2");font-weight:600}
+    @font-face{font-family:"Inter";src:url(assets/fonts/inter-latin-800-normal.woff2) format("woff2");font-weight:800}
+    @font-face{font-family:"Space Mono";src:url(assets/fonts/space-mono-latin-400-normal.woff2) format("woff2");font-weight:400}
+    @font-face{font-family:"Space Mono";src:url(assets/fonts/space-mono-latin-700-normal.woff2) format("woff2");font-weight:700}
+
+    :root {
+      --bg-0: #07090E;
+      --bg-1: #0D111A;
+      --bg-2: #131926;
+      --glass: rgba(18, 24, 38, 0.84);
+      --glass-hi: rgba(26, 34, 52, 0.92);
+      --line: rgba(255, 255, 255, 0.12);
+      --line-hi: rgba(255, 168, 76, 0.48);
+      --text: #F8FAFC;
+      --mute: #94A3B8;
+      --amber: #FF7A1A;
+      --gold: #FFB347;
+      --cyan: #38BDF8;
+      --mint: #10B981;
+      --violet: #A78BFA;
+      --rose: #FB7185;
+      --display: "Anton", sans-serif;
+      --head: "Archivo", sans-serif;
+      --body: "Inter", sans-serif;
+      --mono: "Space Mono", monospace;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-font-smoothing: antialiased; }
+    html, body {
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: var(--bg-0);
+      color: var(--text);
+      font-family: var(--body);
+    }
+    #root {
+      position: relative;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 38%, #151C2C 0%, #07090E 74%);
+    }
+    .stage-clip {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+    }
+    #fx-canvas {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      pointer-events: none;
+      z-index: 1;
+    }
+    .scene {
+      position: absolute;
+      inset: 0;
+      width: 1920px;
+      height: 1080px;
+      overflow: hidden;
+      visibility: hidden;
+      opacity: 0;
+      z-index: 3;
+    }
+
+    /* Optical Cinema Viewfinder Corner Reticles */
+    .hud-frame {
+      position: absolute;
+      inset: 28px 34px;
+      pointer-events: none;
+      z-index: 20;
+    }
+    .reticle {
+      position: absolute;
+      width: 22px;
+      height: 22px;
+      border-color: rgba(255, 255, 255, 0.24);
+      border-style: solid;
+    }
+    .reticle.tl { top: 0; left: 0; border-width: 2px 0 0 2px; }
+    .reticle.tr { top: 0; right: 0; border-width: 2px 2px 0 0; }
+    .reticle.bl { bottom: 0; left: 0; border-width: 0 0 2px 2px; }
+    .reticle.br { bottom: 0; right: 0; border-width: 0 2px 2px 0; }
+    .hud-topbar {
+      position: absolute;
+      top: 0;
+      left: 36px;
+      right: 36px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font: 700 12px/1 var(--mono);
+      letter-spacing: 0.12em;
+      color: rgba(248, 250, 252, 0.52);
+      text-transform: uppercase;
+    }
+    .hud-live-dot {
+      display: inline-block;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 12px var(--amber);
+      margin-right: 8px;
+      vertical-align: middle;
+    }
+
+    /* Reusable Cinema Glass & Pill Primitives */
+    .eyebrow-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 9px 20px;
+      border-radius: 999px;
+      background: rgba(255, 122, 26, 0.14);
+      border: 1.5px solid rgba(255, 179, 71, 0.45);
+      color: var(--gold);
+      font: 800 14px/1 var(--mono);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      box-shadow: 0 8px 28px rgba(255, 122, 26, 0.16);
+    }
+    .eyebrow-pill.cyan {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: rgba(56, 189, 248, 0.48);
+      color: #7DD3FC;
+      box-shadow: 0 8px 28px rgba(56, 189, 248, 0.16);
+    }
+    .eyebrow-pill.mint {
+      background: rgba(16, 185, 129, 0.14);
+      border-color: rgba(16, 185, 129, 0.48);
+      color: #6EE7B7;
+    }
+    .eyebrow-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+      box-shadow: 0 0 10px currentColor;
+    }
+
+    .glass-card {
+      background: linear-gradient(160deg, rgba(24, 32, 50, 0.90), rgba(12, 16, 26, 0.92));
+      border: 1.5px solid rgba(255, 255, 255, 0.13);
+      border-radius: 24px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    }
+
+    .shock-ring {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: 220px;
+      height: 220px;
+      margin-left: -110px;
+      margin-top: -110px;
+      border-radius: 50%;
+      border: 3px solid var(--gold);
+      box-shadow: 0 0 40px rgba(255, 122, 26, 0.55);
+      pointer-events: none;
+      opacity: 0;
+      z-index: 15;
+    }
+
+    /* ================= SCENE 1: HOOK & MEET ZION 4.1 (0.000s - 7.040s) ================= */
+    #s1-hook {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 0 110px;
+    }
+    .iris-wrap {
+      position: relative;
+      width: 176px;
+      height: 176px;
+      margin-bottom: 28px;
+      display: grid;
+      place-items: center;
+    }
+    .iris-ring-svg {
+      position: absolute;
+      inset: 0;
+      width: 176px;
+      height: 176px;
+    }
+    .hero-app-icon {
+      width: 118px;
+      height: 118px;
+      border-radius: 27px;
+      box-shadow: 0 20px 55px rgba(255, 122, 26, 0.36), 0 0 0 1.5px rgba(255, 255, 255, 0.22);
+      position: relative;
+      z-index: 2;
+    }
+    #s1-line1 {
+      position: relative;
+      font: 800 64px/1.06 var(--head);
+      letter-spacing: -0.025em;
+      color: #CBD5E1;
+    }
+    #s1-strike {
+      position: absolute;
+      left: -1%;
+      top: 52%;
+      height: 6px;
+      width: 0%;
+      border-radius: 6px;
+      background: linear-gradient(90deg, var(--amber), #FB7185);
+      box-shadow: 0 0 22px rgba(255, 122, 26, 0.85);
+    }
+    #s1-line2 {
+      margin-top: 16px;
+      font: 400 116px/0.95 var(--display);
+      letter-spacing: 0.01em;
+      text-transform: uppercase;
+      background: linear-gradient(95deg, #FFFFFF 15%, #FFB347 58%, #FF7A1A 95%);
+      -webkit-background-clip: text;
+      color: transparent;
+    }
+
+    /* Scene 1 Part B (3.520s - 7.040s): Hero Reveal Split */
+    #s1-reveal {
+      position: absolute;
+      inset: 74px 78px 66px;
+      display: grid;
+      grid-template-columns: 0.94fr 1.06fr;
+      gap: 44px;
+      align-items: center;
+      opacity: 0;
+      visibility: hidden;
+    }
+    .s1-title-giant {
+      font: 400 132px/0.9 var(--display);
+      letter-spacing: 0.015em;
+      margin-top: 18px;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    .ver-badge {
+      font: 700 28px/1 var(--mono);
+      padding: 10px 18px;
+      border-radius: 14px;
+      background: linear-gradient(135deg, var(--amber), #E11D48);
+      color: #fff;
+      box-shadow: 0 12px 30px rgba(255, 122, 26, 0.38);
+    }
+    .s1-sub {
+      margin-top: 20px;
+      font: 600 27px/1.38 var(--body);
+      color: #CBD5E1;
+    }
+    .s1-sub strong { color: #FFFFFF; }
+    .s1-chip-row {
+      margin-top: 26px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .spec-chip {
+      padding: 11px 18px;
+      border-radius: 13px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1.5px solid rgba(255, 255, 255, 0.14);
+      font: 700 15px/1 var(--mono);
+      color: #F1F5F9;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .spec-chip b { color: var(--gold); }
+    .s1-monitor {
+      position: relative;
+      height: 540px;
+      overflow: hidden;
+      border-radius: 26px;
+      border: 2px solid rgba(255, 179, 71, 0.38);
+      box-shadow: 0 34px 90px rgba(0, 0, 0, 0.72), 0 0 60px rgba(255, 122, 26, 0.16);
+    }
+    .s1-monitor img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .lens-dial-bar {
+      position: absolute;
+      left: 22px;
+      right: 22px;
+      bottom: 20px;
+      padding: 13px 20px;
+      border-radius: 16px;
+      background: rgba(8, 11, 18, 0.84);
+      border: 1.5px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: 700 15px/1 var(--mono);
+    }
+    .prime-pills { display: flex; gap: 8px; }
+    .prime-pill {
+      padding: 7px 13px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.06);
+      color: #94A3B8;
+      border: 1px solid transparent;
+    }
+    .prime-pill.on {
+      background: rgba(255, 122, 26, 0.24);
+      color: var(--gold);
+      border-color: var(--gold);
+      box-shadow: 0 0 16px rgba(255, 122, 26, 0.35);
+    }
+
+    /* ================= SCENE 2: FOR AI FILMMAKERS — AAA 6-DOF CAMERA STUDIO (7.040s - 14.080s) ================= */
+    #s2-wrap {
+      position: absolute;
+      inset: 68px 70px 60px;
+      display: grid;
+      grid-template-columns: 1.24fr 0.76fr;
+      gap: 30px;
+    }
+    .studio-win {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      position: relative;
+    }
+    .win-bar {
+      height: 48px;
+      padding: 0 20px;
+      background: rgba(8, 11, 18, 0.92);
+      border-bottom: 1.5px solid rgba(255, 255, 255, 0.1);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font: 700 13px/1 var(--mono);
+    }
+    .mac-dots { display: flex; gap: 8px; }
+    .mac-dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+    .mac-dots i:nth-child(1) { background: #FF5F56; }
+    .mac-dots i:nth-child(2) { background: #FFBD2E; }
+    .mac-dots i:nth-child(3) { background: #27C93F; }
+    .vf-stage {
+      position: relative;
+      flex: 1;
+      overflow: hidden;
+      background: #080B11;
+    }
+    .vf-plate {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    #s2-spline-svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+    .vf-focus-box {
+      position: absolute;
+      left: 33%;
+      top: 32%;
+      width: 176px;
+      height: 196px;
+      border: 2px solid rgba(255, 179, 71, 0.88);
+      border-radius: 12px;
+      box-shadow: 0 0 26px rgba(255, 122, 26, 0.35);
+      pointer-events: none;
+    }
+    .vf-focus-tag {
+      position: absolute;
+      top: -28px;
+      left: 0;
+      background: var(--amber);
+      color: #07090E;
+      font: 800 12px/1 var(--mono);
+      padding: 5px 10px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .vf-timeline {
+      height: 82px;
+      background: rgba(8, 11, 18, 0.95);
+      border-top: 1.5px solid rgba(255, 255, 255, 0.1);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .kf-node {
+      flex: 1;
+      padding: 10px 14px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1.5px solid rgba(255, 255, 255, 0.1);
+      font: 700 12.5px/1.3 var(--mono);
+    }
+    .kf-node.active {
+      background: rgba(255, 122, 26, 0.18);
+      border-color: var(--gold);
+      color: #FFF;
+    }
+    .kf-node small { display: block; color: var(--gold); font-size: 11px; margin-top: 3px; }
+
+    .s2-side {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 16px;
+    }
+    .feat-card {
+      padding: 20px 24px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+    .feat-card h3 {
+      font: 800 24px/1.18 var(--head);
+      color: #FFF;
+      margin-top: 8px;
+    }
+    .feat-card p {
+      font: 500 16px/1.42 var(--body);
+      color: var(--mute);
+      margin-top: 6px;
+    }
+    .rig-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+    .rig-chip {
+      padding: 8px 10px;
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1.5px solid rgba(255, 255, 255, 0.1);
+      font: 700 12px/1 var(--mono);
+      text-align: center;
+      color: #CBD5E1;
+    }
+    .rig-chip.lit {
+      background: rgba(56, 189, 248, 0.2);
+      border-color: var(--cyan);
+      color: #FFF;
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.3);
+    }
+    #s2-shutter-flash {
+      position: absolute;
+      inset: 0;
+      border: 5px solid var(--gold);
+      border-radius: 24px;
+      box-shadow: inset 0 0 70px rgba(255, 179, 71, 0.55);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* ================= SCENE 3: GUIDANCE-AWARE 4-PASS CONTROL PACKS (14.080s - 21.120s) ================= */
+    #s3-wrap {
+      position: absolute;
+      inset: 64px 70px 58px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .s3-head {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 30px;
+    }
+    .s3-head h2 {
+      font: 400 72px/0.96 var(--display);
+      letter-spacing: 0.01em;
+      margin-top: 12px;
+      text-transform: uppercase;
+    }
+    .s3-head h2 span { color: var(--gold); }
+    .s3-rule-quote {
+      max-width: 560px;
+      padding: 16px 22px;
+      border-radius: 16px;
+      background: rgba(255, 122, 26, 0.11);
+      border: 1.5px solid rgba(255, 179, 71, 0.36);
+      font: 600 17px/1.4 var(--body);
+      color: #FDE68A;
+    }
+    .pass-cols {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 24px;
+      margin-top: 20px;
+      flex: 1;
+      min-height: 0;
+    }
+    .pass-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      padding: 18px;
+    }
+    .pass-screen {
+      position: relative;
+      flex: 1;
+      min-height: 340px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.15);
+      background: #05070B;
+    }
+    .pass-screen img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .pass-split-right {
+      position: absolute;
+      inset: 0;
+      clip-path: polygon(52% 0, 100% 0, 100% 100%, 44% 100%);
+      border-left: 2px solid var(--cyan);
+    }
+    .pass-tag {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      font: 800 12px/1 var(--mono);
+      letter-spacing: 0.06em;
+      background: rgba(7, 9, 14, 0.88);
+      border: 1.5px solid currentColor;
+    }
+    .pass-body {
+      padding: 16px 6px 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .pass-body h3 { font: 800 24px/1.15 var(--head); }
+    .pass-body p { font: 500 15.5px/1.42 var(--body); color: var(--mute); }
+    .pass-code {
+      margin-top: 4px;
+      font: 700 13px/1 var(--mono);
+      color: var(--cyan);
+    }
+    .export-targets-bar {
+      margin-top: 18px;
+      padding: 16px 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-radius: 18px;
+      background: rgba(15, 22, 36, 0.92);
+      border: 1.5px solid rgba(56, 189, 248, 0.35);
+    }
+    .model-badges { display: flex; gap: 12px; align-items: center; }
+    .model-pill {
+      padding: 9px 18px;
+      border-radius: 11px;
+      background: rgba(56, 189, 248, 0.14);
+      border: 1.5px solid rgba(56, 189, 248, 0.42);
+      font: 800 15px/1 var(--body);
+      color: #E0F2FE;
+    }
+
+    /* ================= SCENE 4: FEATHERLIGHT NATIVE MACOS & STUDIO HUB (21.120s - 28.160s) ================= */
+    #s4-wrap {
+      position: absolute;
+      inset: 68px 74px 62px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .bento-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1.15fr;
+      gap: 24px;
+      flex: 1;
+      margin-top: 22px;
+      min-height: 0;
+    }
+    .stat-card {
+      padding: 30px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .giant-metric {
+      font: 400 104px/0.92 var(--display);
+      letter-spacing: 0.01em;
+    }
+    .bar-compare {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-top: 14px;
+    }
+    .cmp-row { font: 700 13.5px/1.2 var(--mono); color: #CBD5E1; }
+    .cmp-track {
+      height: 12px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.08);
+      margin-top: 6px;
+      overflow: hidden;
+    }
+    .cmp-fill { height: 100%; border-radius: 99px; }
+    .mcp-riser-bar {
+      margin-top: 22px;
+      padding: 20px 28px;
+      border-radius: 20px;
+      background: linear-gradient(90deg, rgba(16, 24, 40, 0.95), rgba(30, 20, 48, 0.95));
+      border: 2px solid rgba(56, 189, 248, 0.5);
+      box-shadow: 0 0 45px rgba(56, 189, 248, 0.2);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: relative;
+      overflow: hidden;
+    }
+    #s4-charge-fill {
+      position: absolute;
+      inset: 0;
+      width: 0%;
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.22), rgba(255, 122, 26, 0.28));
+      pointer-events: none;
+    }
+
+    /* ================= SCENE 5: AI AGENT CO-DIRECTOR + SCULTA-PIPE <10MS (28.160s - 38.720s) ================= */
+    #s5-wrap {
+      position: absolute;
+      inset: 64px 70px 58px;
+      display: grid;
+      grid-template-columns: 0.96fr 1.04fr;
+      gap: 28px;
+    }
+    .term-win {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: rgba(9, 13, 22, 0.95);
+      border: 1.5px solid rgba(56, 189, 248, 0.38);
+    }
+    .term-body {
+      padding: 22px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      font: 400 14.5px/1.55 var(--mono);
+      flex: 1;
+    }
+    .mcp-step {
+      padding: 15px 18px;
+      border-radius: 15px;
+      background: rgba(255, 255, 255, 0.035);
+      border: 1.5px solid rgba(255, 255, 255, 0.1);
+    }
+    .mcp-step.done {
+      border-color: rgba(16, 185, 129, 0.52);
+      background: rgba(16, 185, 129, 0.08);
+    }
+    .mcp-step-hdr {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 700;
+      color: var(--cyan);
+      margin-bottom: 6px;
+    }
+    .ms-pill {
+      padding: 4px 10px;
+      border-radius: 99px;
+      background: rgba(16, 185, 129, 0.2);
+      color: #6EE7B7;
+      font-size: 12px;
+    }
+    .code-hl { color: #FDE68A; word-break: break-all; }
+
+    .agent-right {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      justify-content: space-between;
+    }
+    .contact-sheet-card {
+      padding: 20px;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .cs-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 14px;
+      margin-top: 14px;
+    }
+    .cs-cell {
+      position: relative;
+      height: 256px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1.5px solid rgba(255, 255, 255, 0.18);
+    }
+    .cs-cell img { width: 100%; height: 100%; object-fit: cover; }
+    .cs-badge {
+      position: absolute;
+      left: 8px;
+      bottom: 8px;
+      right: 8px;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: rgba(7, 9, 14, 0.88);
+      font: 700 10.5px/1.2 var(--mono);
+      color: var(--gold);
+    }
+    .qa-checks {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .qa-pill {
+      padding: 11px 14px;
+      border-radius: 11px;
+      background: rgba(16, 185, 129, 0.11);
+      border: 1.5px solid rgba(16, 185, 129, 0.38);
+      font: 700 13px/1 var(--mono);
+      color: #A7F3D0;
+    }
+    .speed-strip {
+      padding: 18px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    /* ================= SCENE 6: END SLATE & 42.240S HARD-STOP BUTTON (38.720s - 45.000s) ================= */
+    #s6-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 60px;
+    }
+    #s6-icon {
+      width: 152px;
+      height: 152px;
+      border-radius: 34px;
+      box-shadow: 0 26px 80px rgba(255, 122, 26, 0.45), 0 0 0 2px rgba(255, 255, 255, 0.25);
+      margin-bottom: 20px;
+    }
+    #s6-wordmark {
+      font: 400 138px/0.9 var(--display);
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+    }
+    #s6-tagline {
+      margin-top: 18px;
+      font: 600 30px/1.35 var(--body);
+      color: #E2E8F0;
+      max-width: 1120px;
+    }
+    #s6-cta {
+      margin-top: 30px;
+      padding: 22px 44px;
+      border-radius: 20px;
+      background: linear-gradient(135deg, #FF7A1A, #F59E0B);
+      color: #07090E;
+      font: 800 26px/1 var(--body);
+      display: inline-flex;
+      align-items: center;
+      gap: 18px;
+      box-shadow: 0 20px 60px rgba(255, 122, 26, 0.45);
+    }
+    #s6-cta code {
+      background: rgba(7, 9, 14, 0.88);
+      color: var(--gold);
+      padding: 9px 16px;
+      border-radius: 11px;
+      font: 700 19px/1 var(--mono);
+    }
+    #s6-specs {
+      margin-top: 28px;
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    #s6-neomyth {
+      margin-top: 24px;
+      font: 800 15px/1 var(--mono);
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #94A3B8;
+    }
+    #s6-neomyth b { color: #FFFFFF; }
+  </style>
+</head>
+<body>
+  <div id="root" data-composition-id="main" data-start="0" data-duration="45" data-width="1920" data-height="1080" data-fps="30">
+    <audio id="score-track" src="audio_master.wav" data-start="0" data-duration="45" data-track-index="2" data-track-kind="audio"></audio>
+    <div id="stage" class="clip stage-clip" data-start="0" data-duration="45" data-track-index="1" data-track-kind="graphics">
+
+      <!-- DETERMINISTIC TIME-COUPLED VOLUMETRIC BOKEH, GRID & FLARE CANVAS -->
+      <canvas id="fx-canvas" width="1920" height="1080"></canvas>
+
+      <!-- PERSISTENT CINEMA VIEWFINDER RETICLES -->
+      <div class="hud-frame">
+        <div class="reticle tl"></div>
+        <div class="reticle tr"></div>
+        <div class="reticle bl"></div>
+        <div class="reticle br"></div>
+        <div class="hud-topbar">
+          <div><span class="hud-live-dot"></span>ZION 4.1.0 · 3D CINEMA CAMERA &amp; AI AGENT PREVIZ STUDIO</div>
+          <div id="hud-tc">TC 00:00:00:00 · 35MM FULL-FRAME · APPLE SILICON METAL</div>
+        </div>
+      </div>
+
+      <!-- ===============================================================
+           SCENE 1: HOOK & MEET ZION 4.1.0 (0.000s - 7.040s)
+           =============================================================== -->
+      <section id="s1" class="scene">
+        <div id="s1-ring" class="shock-ring"></div>
+
+        <!-- Part A (0.000s - 3.520s): Problem & Director Hook (Cover Frame @ t=0!) -->
+        <div id="s1-hook">
+          <div class="iris-wrap" id="s1-iris-box">
+            <svg class="iris-ring-svg" viewBox="0 0 180 180" id="s1-iris-svg">
+              <circle cx="90" cy="90" r="84" fill="none" stroke="rgba(255,179,71,0.35)" stroke-width="2" stroke-dasharray="10 8" />
+              <circle cx="90" cy="90" r="74" fill="none" stroke="rgba(56,189,248,0.4)" stroke-width="1.5" stroke-dasharray="28 14" />
+            </svg>
+            <img class="hero-app-icon" src="assets/app-icon.png" alt="Zion Production Icon" />
+          </div>
+          <div class="eyebrow-pill" id="s1-eyebrow"><span class="eyebrow-dot"></span>THE 3D MOTION-CONTROL LAB FOR AI VIDEO</div>
+          <div id="s1-line1" style="margin-top:24px;">
+            Text prompts guess camera moves.
+            <span id="s1-strike"></span>
+          </div>
+          <div id="s1-line2">YOU DIRECT THEM.</div>
+        </div>
+
+        <!-- Part B (3.520s - 7.040s): Meet ZION 4.1.0 Split Showcase -->
+        <div id="s1-reveal">
+          <div id="s1-rev-left">
+            <div class="eyebrow-pill cyan"><span class="eyebrow-dot"></span>BUILT FOR AI FILMMAKERS &amp; AI AGENTS</div>
+            <div class="s1-title-giant">
+              <span>ZION</span>
+              <span class="ver-badge">4.1.0</span>
+            </div>
+            <p class="s1-sub">
+              Fly <strong>35mm cinema cameras</strong> like a AAA game — or let <strong>AI agents</strong> direct 3D shots in milliseconds.
+            </p>
+            <div class="s1-chip-row">
+              <div class="spec-chip"><b>2.1 MB</b> Native macOS App</div>
+              <div class="spec-chip"><b>0.0%</b> Idle CPU / Battery</div>
+              <div class="spec-chip"><b>11</b> Native MCP Tools</div>
+              <div class="spec-chip"><b>AVFoundation</b> H.264 &amp; ProRes 422</div>
+            </div>
+          </div>
+
+          <div class="s1-monitor" id="s1-mon">
+            <img src="assets/shot-hero-arc.jpg" id="s1-mon-img" alt="Zion 4.1 3D Stage" />
+            <div class="lens-dial-bar">
+              <span style="color:#E2E8F0;">35MM SENSOR GATE · 16:9</span>
+              <div class="prime-pills">
+                <span class="prime-pill" id="pp-16">16mm</span>
+                <span class="prime-pill" id="pp-24">24mm</span>
+                <span class="prime-pill on" id="pp-35">35mm</span>
+                <span class="prime-pill" id="pp-50">50mm</span>
+                <span class="prime-pill" id="pp-85">85mm</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           SCENE 2: FOR AI FILMMAKERS — AAA 6-DOF CAMERA STUDIO (7.040s - 14.080s)
+           =============================================================== -->
+      <section id="s2" class="scene">
+        <div id="s2-ring" class="shock-ring"></div>
+        <div id="s2-wrap">
+          <div class="glass-card studio-win" id="s2-win">
+            <div class="win-bar">
+              <div class="mac-dots"><i></i><i></i><i></i></div>
+              <div style="color:#F8FAFC;">ZION DIRECTOR VIEWFINDER — <span style="color:var(--gold);">SOLARIS PROTOCOL · SC01_SH02</span></div>
+              <div style="color:var(--cyan);" id="s2-lens-readout">24mm · f/2.8 · GIMBAL</div>
+            </div>
+
+            <div class="vf-stage">
+              <img class="vf-plate" id="s2-img-a" src="assets/shot-wide.jpg" alt="Wide 3D Blocking" />
+              <img class="vf-plate" id="s2-img-b" src="assets/shot-hero-arc.jpg" alt="Orbited Hero Arc Blocking" style="opacity:0;" />
+              <img class="vf-plate" id="s2-img-c" src="assets/shot-crane-cu.jpg" alt="Crane Hero Close-Up Push" style="opacity:0;" />
+
+              <!-- Animated 3D Motion-Control Catmull-Rom Camera Spline Overlay -->
+              <svg id="s2-spline-svg" viewBox="0 0 1100 560">
+                <defs>
+                  <linearGradient id="splineGrad" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stop-color="#38BDF8" />
+                    <stop offset="55%" stop-color="#FFB347" />
+                    <stop offset="100%" stop-color="#FF7A1A" />
+                  </linearGradient>
+                </defs>
+                <path id="s2-curve-bg" d="M 120 445 C 310 430, 470 250, 650 280 C 800 305, 900 180, 980 145" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="3" stroke-dasharray="7 7" />
+                <path id="s2-curve-hi" d="M 120 445 C 310 430, 470 250, 650 280 C 800 305, 900 180, 980 145" fill="none" stroke="url(#splineGrad)" stroke-width="5" stroke-linecap="round" stroke-dasharray="1050" stroke-dashoffset="1050" />
+                <g id="s2-k1-dot">
+                  <circle cx="120" cy="445" r="9" fill="#38BDF8" />
+                  <rect x="110" y="462" width="136" height="26" rx="7" fill="rgba(7,9,14,0.9)" stroke="rgba(56,189,248,0.5)" />
+                  <text x="120" y="480" fill="#E0F2FE" font-family="Space Mono" font-size="13" font-weight="700">K1 STAY 0.4s</text>
+                </g>
+                <g id="s2-k2-dot" opacity="0">
+                  <circle cx="650" cy="280" r="9" fill="#FFB347" />
+                  <rect x="572" y="300" width="184" height="26" rx="7" fill="rgba(7,9,14,0.9)" stroke="rgba(255,179,71,0.55)" />
+                  <text x="584" y="318" fill="#FEF3C7" font-family="Space Mono" font-size="13" font-weight="700">K2 180° ORBIT ARC</text>
+                </g>
+                <g id="s2-k3-dot" opacity="0">
+                  <circle cx="980" cy="145" r="10" fill="#FF7A1A" />
+                  <rect x="822" y="96" width="154" height="26" rx="7" fill="rgba(7,9,14,0.9)" stroke="rgba(255,122,26,0.6)" />
+                  <text x="834" y="114" fill="#FFEDD5" font-family="Space Mono" font-size="13" font-weight="700">K3 CRANE PUSH</text>
+                </g>
+              </svg>
+
+              <div class="vf-focus-box" id="s2-focus-box">
+                <div class="vf-focus-tag" id="s2-focus-label">AF-LOCK · HERO EYES · f/1.8</div>
+              </div>
+              <div id="s2-shutter-flash"></div>
+            </div>
+
+            <div class="vf-timeline">
+              <div class="kf-node active" id="kfn-1">K1 · WIDE ESTABLISH<small>Stay 0.4s → Travel 2.2s (Smooth S)</small></div>
+              <div class="kf-node" id="kfn-2">K2 · 180° HERO ORBIT<small>Zero-Jerk 25-Tap Gaussian Spline</small></div>
+              <div class="kf-node" id="kfn-3">K3 · RACK-FOCUS PUSH<small>55mm · f/1.8 Optical Bokeh Lock</small></div>
+            </div>
+          </div>
+
+          <div class="s2-side">
+            <div class="glass-card feat-card" id="s2-c1">
+              <div class="eyebrow-pill" style="align-self:flex-start;"><span class="eyebrow-dot"></span>01 · FOR AI FILMMAKERS</div>
+              <h3>Fly Cameras Like a AAA Game</h3>
+              <p>WASD + Pointer-Lock 6-DOF flight, Stay &amp; Travel splines, <strong>36 Cinema Auto-Shots</strong> &amp; <strong>8 collision-safe stunt paths</strong>.</p>
+            </div>
+
+            <div class="glass-card feat-card" id="s2-c2">
+              <span style="font:700 12px/1 var(--mono);color:var(--cyan);letter-spacing:0.08em;">6 PHYSICAL STABILIZATION RIGS</span>
+              <div class="rig-grid">
+                <div class="rig-chip lit" id="rc-0">Gimbal</div>
+                <div class="rig-chip" id="rc-1">Technocrane</div>
+                <div class="rig-chip" id="rc-2">Handheld</div>
+                <div class="rig-chip" id="rc-3">Fluid Dolly</div>
+                <div class="rig-chip" id="rc-4">Tripod</div>
+                <div class="rig-chip" id="rc-5">FPV Drone</div>
+              </div>
+            </div>
+
+            <div class="glass-card feat-card" id="s2-c3">
+              <span style="font:700 12px/1 var(--mono);color:var(--gold);letter-spacing:0.08em;">PHOTO → 320M+ 3D STAGE &amp; OPTICS</span>
+              <h3>Reconstruct Any Reference Still</h3>
+              <p>Convert 2D location &amp; cast images into walkable 3D stages with <strong>dynamic lights, fire, lava, fog, mirrors, 20 poses &amp; crowd variance</strong>.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           SCENE 3: GUIDANCE-AWARE 4-PASS CONTROL PACKS (14.080s - 21.120s)
+           =============================================================== -->
+      <section id="s3" class="scene">
+        <div id="s3-ring" class="shock-ring"></div>
+        <div id="s3-wrap">
+          <div class="s3-head" id="s3-hdr">
+            <div>
+              <div class="eyebrow-pill"><span class="eyebrow-dot"></span>02 · GUIDANCE-AWARE CONTROL PACKS</div>
+              <h2>DIRECT THE CAMERA. <span>FREE THE ACTING.</span></h2>
+            </div>
+            <div class="s3-rule-quote">
+              &ldquo;Never let a stiff clay mannequin overwrite your character&rsquo;s face on a close-up. Zion adapts every pass automatically.&rdquo;
+            </div>
+          </div>
+
+          <div class="pass-cols">
+            <!-- Pass 1: CAMERA -->
+            <div class="glass-card pass-card" id="pcard-1">
+              <div class="pass-screen">
+                <img src="assets/pass-depth-camera.jpg" alt="Camera Guidance Set-Only Depth" />
+                <span class="pass-tag" style="color:var(--gold);">GUIDANCE: &ldquo;CAMERA&rdquo; · AUTO ON CU</span>
+              </div>
+              <div class="pass-body">
+                <h3>1. Camera-Only Depth</h3>
+                <p>Exports <strong>environment-only 3D depth</strong> with zero clay mannequin — your reference stills &amp; prompt drive 100% natural facial acting.</p>
+                <span class="pass-code">actorProxy: "none" · camera_data.json</span>
+              </div>
+            </div>
+
+            <!-- Pass 2: BLOCKING -->
+            <div class="glass-card pass-card" id="pcard-2" style="border-color:rgba(56,189,248,0.45);">
+              <div class="pass-screen">
+                <img src="assets/pass-depth-capsule.jpg" alt="Blocking Guidance Capsule Depth" />
+                <div class="pass-split-right">
+                  <img src="assets/pass-lineart.jpg" alt="Architectural Lineart Pass" />
+                </div>
+                <span class="pass-tag" style="color:var(--cyan);">GUIDANCE: &ldquo;BLOCKING&rdquo; · WIDE / MED</span>
+              </div>
+              <div class="pass-body">
+                <h3>2. Capsule Blocking + Lineart</h3>
+                <p>Limb-free <strong>soft vertical silhouette capsules</strong> lock exact 3D geography &amp; parallax while keeping body motion fluid and alive.</p>
+                <span class="pass-code">actorProxy: "capsule" + set_lineart.mp4</span>
+              </div>
+            </div>
+
+            <!-- Pass 3: FULL -->
+            <div class="glass-card pass-card" id="pcard-3">
+              <div class="pass-screen">
+                <img src="assets/pass-clay.jpg" alt="Full Articulated Clay Pass" />
+                <span class="pass-tag" style="color:var(--mint);">GUIDANCE: &ldquo;FULL&rdquo; · STUNTS &amp; FIGHTS</span>
+              </div>
+              <div class="pass-body">
+                <h3>3. Full Stunt &amp; Socket Rig</h3>
+                <p>Opt-in articulated <strong>Clay + Depth + Skeleton + Lineart</strong> with 14 bone sockets, rigged <code>.glb</code> clips &amp; 2-bone analytical arm IK.</p>
+                <span class="pass-code">clay + depth + skeleton + 5-section prompt.txt</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="export-targets-bar" id="s3-bar">
+            <div style="font:800 17px/1 var(--head);color:#FFF;">1-CLICK DROP-IN CONTROL BUNDLES FOR:</div>
+            <div class="model-badges">
+              <span class="model-pill">Seedance / Omni</span>
+              <span class="model-pill">HappyWan / Wan VACE</span>
+              <span class="model-pill">Google Veo</span>
+              <span class="model-pill">Kling &amp; Runway</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           SCENE 4: FEATHERLIGHT NATIVE MACOS ENGINEERING (21.120s - 28.160s)
+           =============================================================== -->
+      <section id="s4" class="scene">
+        <div id="s4-wrap">
+          <div>
+            <div class="eyebrow-pill mint"><span class="eyebrow-dot"></span>03 · TINY NATIVE MACOS APP · ZERO BLOAT</div>
+            <h2 style="font:400 72px/0.96 var(--display);margin-top:12px;text-transform:uppercase;">
+               STUDIO POWER IN A <span style="color:#6EE7B7;">2.1 MB</span> NATIVE APP.
+            </h2>
+          </div>
+
+          <div class="bento-3">
+            <!-- Card 1: 2.1 MB Size -->
+            <div class="glass-card stat-card" id="s4-b1">
+              <div>
+                <span style="font:700 13px/1 var(--mono);color:var(--gold);">INSTALLER FOOTPRINT</span>
+                <div class="giant-metric" style="color:#FFF;margin-top:12px;">2.1 <span style="font-size:52px;color:var(--gold);">MB</span></div>
+                <p style="font:500 16.5px/1.45 var(--body);color:var(--mute);margin-top:12px;">
+                  Native Apple Silicon <strong>Swift + WebKit + Metal WebGL</strong>. Launches in <code>&lt;15 ms</code> with zero Electron bloat.
+                </p>
+              </div>
+              <div class="bar-compare">
+                <div class="cmp-row">ZION 4.1.0 (2.1 MB)
+                  <div class="cmp-track"><div class="cmp-fill" style="width:4%;background:var(--mint);"></div></div>
+                </div>
+                <div class="cmp-row" style="color:#94A3B8;">TRADITIONAL 3D DCC SUITE (4,200 MB)
+                  <div class="cmp-track"><div class="cmp-fill" style="width:100%;background:#334155;"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Card 2: 0.0% Idle CPU -->
+            <div class="glass-card stat-card" id="s4-b2">
+              <div>
+                <span style="font:700 13px/1 var(--mono);color:var(--cyan);">DEMAND-RENDERED BATTERY SAVER</span>
+                <div class="giant-metric" style="color:var(--cyan);margin-top:12px;"><span id="cpu-num">48.0</span><span style="font-size:52px;">%</span></div>
+                <p style="font:500 16.5px/1.45 var(--body);color:var(--mute);margin-top:12px;">
+                  Renders frames strictly on interaction or export — dropping to <strong>0.0% CPU &amp; GPU</strong> the instant you pause.
+                </p>
+              </div>
+              <div class="spec-chip" style="justify-content:center;border-color:rgba(56,189,248,0.4);">
+                <b>100% Standalone</b> · No Background Drain
+              </div>
+            </div>
+
+            <!-- Card 3: AVFoundation + Production Hub -->
+            <div class="glass-card stat-card" id="s4-b3">
+              <div>
+                <span style="font:700 13px/1 var(--mono);color:var(--violet);"> APPLE AVFOUNDATION &amp; PRODUCTION HUB</span>
+                <h3 style="font:800 30px/1.18 var(--head);margin-top:14px;">Deterministic H.264 &amp; ProRes 422</h3>
+                <p style="font:500 16.5px/1.45 var(--body);color:var(--mute);margin-top:12px;">
+                  100% <code>SHA-256</code> byte-identical hardware VideoToolbox encoding (zero GPL), organized inside nested <strong>Episode &amp; Outtake Bins</strong> with safe macOS Trash recovery.
+                </p>
+              </div>
+              <div style="display:flex;gap:10px;flex-wrap:wrap;">
+                <span class="spec-chip"><b>ProRes 422</b> .MOV</span>
+                <span class="spec-chip"><b>H.264</b> .MP4</span>
+                <span class="spec-chip"><b>EdDSA</b> Auto-Update</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mcp-riser-bar" id="s4-riser">
+            <div id="s4-charge-fill"></div>
+            <div style="position:relative;z-index:2;display:flex;align-items:center;gap:14px;">
+              <span class="eyebrow-dot" style="color:var(--cyan);"></span>
+              <strong style="font:800 22px/1 var(--head);letter-spacing:0.02em;">ENGAGING AUTONOMOUS AI AGENT BRIDGE (MCP + CLI + SCULTA-PIPE)…</strong>
+            </div>
+            <code style="position:relative;z-index:2;font:700 16px/1 var(--mono);color:var(--gold);">zion://guide · 11 TOOLS READY</code>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           SCENE 5: AI AGENT CO-DIRECTOR + SCULTA <10MS (28.160s - 38.720s)
+           =============================================================== -->
+      <section id="s5" class="scene">
+        <div id="s5-ring" class="shock-ring"></div>
+        <div id="s5-wrap">
+          <!-- Left: Live Claude / Gemini MCP Session -->
+          <div class="glass-card term-win" id="s5-term">
+            <div class="win-bar">
+              <div class="mac-dots"><i></i><i></i><i></i></div>
+              <div style="color:#7DD3FC;">CLAUDE / GEMINI ↔ ZION MCP CO-DIRECTOR</div>
+              <div style="color:#6EE7B7;">127.0.0.1 · TOKEN AUTH</div>
+            </div>
+            <div class="term-body">
+              <div class="eyebrow-pill cyan" style="align-self:flex-start;"><span class="eyebrow-dot"></span>04 · BUILT FOR AI AGENTS · ZERO-FRICTION API</div>
+
+              <div class="mcp-step" id="ms-1">
+                <div class="mcp-step-hdr">
+                  <span>1. zion_build_environment (Sculta-Pipe)</span>
+                  <span class="ms-pill">9.4 ms · 1:1 METRIC .GLB</span>
+                </div>
+                <div class="code-hl" id="ms-1-code">scultaCode: "box(2.8,0.5,3.6,z0=0) | cut(box(1.7,1,2.8,z0=0))"</div>
+                <div style="color:#94A3B8;font-size:13px;margin-top:4px;">+ Imports 20 CAD/DCC formats (.STEP, .FBX, .OBJ, .USDZ, .SVG, .BLEND)</div>
+              </div>
+
+              <div class="mcp-step" id="ms-2">
+                <div class="mcp-step-hdr">
+                  <span>2. zion_verify_shot_telemetry</span>
+                  <span class="ms-pill">38 ms · 0 DEFECTS</span>
+                </div>
+                <div style="color:#E2E8F0;font-size:13.5px;">Audits 180° axis, head/crown crop, actor occlusion &amp; natural settle easing.</div>
+              </div>
+
+              <div class="mcp-step" id="ms-3">
+                <div class="mcp-step-hdr">
+                  <span>3. zion_choreograph_sequence</span>
+                  <span class="ms-pill">0 ms CACHE SKIP</span>
+                </div>
+                <div style="color:#E2E8F0;font-size:13.5px;"><code>onlyChanged: true</code> caches <code>.shotlist.json</code> — skips untouched shots &amp; renders HUD animatic + inline contact sheet.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Live Inline Contact Sheet + Telemetry & Motion Benchmark -->
+          <div class="agent-right">
+            <div class="glass-card contact-sheet-card" id="s5-cs">
+              <div style="display:flex;justify-content:space-between;align-items:center;">
+                <div>
+                  <span style="font:700 12px/1 var(--mono);color:var(--gold);">INLINE BASE64 AGENT VISION</span>
+                  <h3 style="font:800 26px/1.15 var(--head);margin-top:6px;">Agents See Frames &amp; Contact Sheets in 1 Turn</h3>
+                </div>
+                <span class="spec-chip"><b>zion_render_contact_sheet</b></span>
+              </div>
+
+              <div class="cs-grid">
+                <div class="cs-cell" id="csc-1">
+                  <img src="assets/shot-wide.jpg" alt="SH01 Wide" />
+                  <div class="cs-badge">SH01 · 24mm · [BLOCKING]</div>
+                </div>
+                <div class="cs-cell" id="csc-2">
+                  <img src="assets/shot-hero-arc.jpg" alt="SH02 Orbit" />
+                  <div class="cs-badge">SH02 · 35mm · [BLOCKING]</div>
+                </div>
+                <div class="cs-cell" id="csc-3">
+                  <img src="assets/shot-crane-cu.jpg" alt="SH03 Push" />
+                  <div class="cs-badge">SH03 · 55mm · [CAMERA]</div>
+                </div>
+              </div>
+
+              <div class="qa-checks">
+                <div class="qa-pill" id="qa-1">✓ 180° Screen Direction Locked</div>
+                <div class="qa-pill" id="qa-2">✓ Headroom &amp; 9:16 Safe Zone OK</div>
+                <div class="qa-pill" id="qa-3">✓ Zero Actor-on-Actor Occlusion</div>
+                <div class="qa-pill" id="qa-4">✓ Weighted Settle Easing &amp; Life</div>
+              </div>
+            </div>
+
+            <div class="glass-card speed-strip" id="s5-bench">
+              <div>
+                <span style="font:700 12px/1 var(--mono);color:var(--cyan);">ZION BENCH · MOTION-ENERGY VERIFIED</span>
+                <div style="font:800 22px/1.2 var(--head);margin-top:4px;">3.4&times; True 3D Parallax &amp; Zero Frozen Frames</div>
+              </div>
+              <div class="eyebrow-pill mint"><span class="eyebrow-dot"></span>READY FOR SEEDANCE &amp; WAN</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===============================================================
+           SCENE 6: END SLATE & 42.240S HARD-STOP BUTTON (38.720s - 45.000s)
+           =============================================================== -->
+      <section id="s6" class="scene">
+        <div id="s6-ring" class="shock-ring"></div>
+        <div id="s6-ring-2" class="shock-ring" style="border-color:var(--cyan);"></div>
+        <div id="s6-center">
+          <img id="s6-icon" src="assets/app-icon.png" alt="Zion 4.1 App Icon" />
+          <div id="s6-wordmark">
+            <span>ZION</span>
+            <span class="ver-badge" style="font-size:36px;padding:12px 22px;">4.1.0</span>
+          </div>
+          <div id="s6-tagline">
+            3D Cinema Camera, Blocking &amp; Guidance-Aware Previz for AI Filmmakers &amp; AI Agents.
+          </div>
+          <div id="s6-cta">
+            <span>Download for macOS</span>
+            <code>github.com/neomyth-ai/zion</code>
+          </div>
+          <div id="s6-specs">
+            <span class="spec-chip"><b>2.1 MB</b> Apple Silicon DMG</span>
+            <span class="spec-chip"><b>0.0%</b> Idle CPU</span>
+            <span class="spec-chip"><b>11</b> MCP Tools + Sculta-Pipe</span>
+            <span class="spec-chip"><b>36</b> Cinema Moves · <b>6</b> Rigs</span>
+            <span class="spec-chip"><b>AVFoundation</b> H.264 &amp; ProRes 422</span>
+          </div>
+          <div id="s6-neomyth">CRAFTED BY <b>NEOMYTH.AI</b></div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+
+  <script>
+    window.__timelines = window.__timelines || {};
+
+    (async function initZionCommercial() {
+      // 1. Deterministically pre-decode all fonts & images before registering timeline!
+      if (document.fonts && document.fonts.ready) {
+        try { await document.fonts.ready; } catch (_) {}
+      }
+      const imgs = Array.from(document.querySelectorAll("img"));
+      await Promise.all(imgs.map((img) => (img.decode ? img.decode().catch(() => {}) : Promise.resolve())));
+
+      // 2. Deterministic Time-Coupled Volumetric Bokeh, Grid & Flare Canvas (pure f(t), zero Math.random at render!)
+      const canvas = document.getElementById("fx-canvas");
+      const ctx = canvas.getContext("2d");
+      const motes = [];
+      for (let i = 0; i < 42; i++) {
+        const s1 = Math.sin(i * 12.9898 + 1.23) * 43758.5453;
+        const s2 = Math.sin(i * 78.233 + 4.56) * 19341.1234;
+        const f1 = s1 - Math.floor(s1);
+        const f2 = s2 - Math.floor(s2);
+        motes.push({
+          x0: f1 * 1920,
+          y0: f2 * 1080,
+          r: 2.2 + (i % 7) * 1.35,
+          vx: (f2 - 0.5) * 26,
+          vy: -10 - (i % 5) * 4.5,
+          warm: i % 3 !== 0,
+          phase: i * 0.71,
+        });
+      }
+
+      const tcEl = document.getElementById("hud-tc");
+      const dropTimes = [3.520, 7.040, 14.080, 28.160, 42.240];
+
+      function renderFxAtTime(t) {
+        ctx.clearRect(0, 0, 1920, 1080);
+
+        // Subtle moving perspective studio grid
+        const shiftX = (t * 22) % 64;
+        const shiftY = (t * 11) % 64;
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.028)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = -64 + shiftX; x < 1984; x += 64) {
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, 1080);
+        }
+        for (let y = -64 + shiftY; y < 1144; y += 64) {
+          ctx.moveTo(0, y);
+          ctx.lineTo(1920, y);
+        }
+        ctx.stroke();
+
+        // Volumetric anamorphic light wash breathing gently with the 136.36 BPM beat (0.44s)
+        const beatPulse = 0.5 + 0.5 * Math.cos(((t - 0.085) / 0.44) * Math.PI * 2);
+        const g1 = ctx.createRadialGradient(
+          420 + Math.sin(t * 0.55) * 140,
+          260 + Math.cos(t * 0.4) * 70,
+          20,
+          420,
+          260,
+          760
+        );
+        g1.addColorStop(0, `rgba(255, 122, 26, ${0.085 + beatPulse * 0.035})`);
+        g1.addColorStop(1, "rgba(255, 122, 26, 0)");
+        ctx.fillStyle = g1;
+        ctx.fillRect(0, 0, 1920, 1080);
+
+        const g2 = ctx.createRadialGradient(
+          1520 + Math.cos(t * 0.48) * 130,
+          820 + Math.sin(t * 0.36) * 80,
+          20,
+          1520,
+          820,
+          740
+        );
+        g2.addColorStop(0, `rgba(56, 189, 248, ${0.075 + beatPulse * 0.03})`);
+        g2.addColorStop(1, "rgba(56, 189, 248, 0)");
+        ctx.fillStyle = g2;
+        ctx.fillRect(0, 0, 1920, 1080);
+
+        // Soft horizontal anamorphic streak flare on major act downbeats (smooth decay, flash-safe!)
+        for (let k = 0; k < dropTimes.length; k++) {
+          const dt = t - dropTimes[k];
+          if (dt >= 0 && dt < 0.75) {
+            const a = Math.pow(1 - dt / 0.75, 2.2) * 0.20;
+            const fg = ctx.createLinearGradient(0, 540, 1920, 540);
+            fg.addColorStop(0, "rgba(255,179,71,0)");
+            fg.addColorStop(0.5, `rgba(255,196,110,${a})`);
+            fg.addColorStop(1, "rgba(56,189,248,0)");
+            ctx.fillStyle = fg;
+            ctx.fillRect(0, 540 - 90, 1920, 180);
+          }
+        }
+
+        // Optical bokeh motes
+        for (let i = 0; i < motes.length; i++) {
+          const m = motes[i];
+          const x = ((m.x0 + m.vx * t) % 1920 + 1920) % 1920;
+          const y = ((m.y0 + m.vy * t) % 1080 + 1080) % 1080;
+          const alpha = 0.14 + 0.14 * Math.sin(t * 2.1 + m.phase);
+          ctx.beginPath();
+          ctx.arc(x, y, m.r, 0, Math.PI * 2);
+          ctx.fillStyle = m.warm
+            ? `rgba(255, 179, 71, ${alpha})`
+            : `rgba(56, 189, 248, ${alpha})`;
+          ctx.fill();
+        }
+
+        // Update SMPTE 30fps timecode HUD deterministically
+        const totFrames = Math.floor(t * 30 + 1e-4);
+        const secs = Math.floor(totFrames / 30);
+        const frms = String(totFrames % 30).padStart(2, "0");
+        const sStr = String(secs % 60).padStart(2, "0");
+        tcEl.textContent = `TC 00:00:${sStr}:${frms} · 136.4 BPM · APPLE SILICON METAL`;
+      }
+
+      const tl = gsap.timeline({
+        paused: true,
+        onUpdate: () => renderFxAtTime(tl.time()),
+      });
+
+      function shock(sel, at, maxScale = 6.2) {
+        tl.fromTo(
+          sel,
+          { scale: 0.35, autoAlpha: 0.85 },
+          { scale: maxScale, autoAlpha: 0, duration: 0.82, ease: "expo.out", immediateRender: false },
+          at
+        );
+      }
+
+      // ===================================================================
+      // SCENE 1: HOOK & MEET ZION 4.1.0 (0.000s - 7.040s)
+      // Cover frame @ t=0.000s is bright, bold, and immediately legible!
+      // ===================================================================
+      tl.set("#s1", { autoAlpha: 1 }, 0);
+      tl.set("#s1-hook", { autoAlpha: 1 }, 0);
+      tl.set("#s1-iris-box", { scale: 1, rotation: 0 }, 0);
+      tl.set("#s1-line1", { autoAlpha: 1, y: 0 }, 0);
+      tl.set("#s1-line2", { autoAlpha: 1, scale: 1, y: 0 }, 0);
+
+      // Continuous iris rotation + subtle hero zoom on t=0..3.52s so 0 frozen frames!
+      tl.to("#s1-iris-svg", { rotation: 95, duration: 3.52, ease: "none" }, 0);
+      tl.fromTo("#s1-iris-box", { scale: 0.94 }, { scale: 1.05, duration: 3.50, ease: "sine.inOut" }, 0);
+      tl.fromTo("#s1-line2", { scale: 0.95 }, { scale: 1.04, duration: 3.45, ease: "power1.out" }, 0);
+
+      // 1.760s (Bar 2): Strike-through laser crosses out "Text prompts guess camera moves."
+      tl.to("#s1-strike", { width: "102%", duration: 0.38, ease: "expo.out" }, 1.760);
+      tl.to("#s1-line1", { opacity: 0.52, duration: 0.35 }, 1.820);
+
+      // 3.520s (Bar 3 + future_chime): Transition to Part B — Meet ZION 4.1.0 Split Showcase!
+      tl.to("#s1-hook", { autoAlpha: 0, scale: 1.08, duration: 0.22, ease: "power2.in" }, 3.360);
+      tl.set("#s1-reveal", { autoAlpha: 1 }, 3.520);
+      shock("#s1-ring", 3.520, 6.8);
+      tl.fromTo("#s1-rev-left", { x: -38, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 0.44, ease: "expo.out", immediateRender: false }, 3.520);
+      tl.fromTo("#s1-mon", { x: 44, scale: 0.93, autoAlpha: 0 }, { x: 0, scale: 1.0, autoAlpha: 1, duration: 0.46, ease: "back.out(1.55)", immediateRender: false }, 3.520);
+      tl.fromTo("#s1-mon-img", { scale: 1.0 }, { scale: 1.085, duration: 3.50, ease: "none", immediateRender: false }, 3.520);
+
+      // 5.280s (lens_dial clicks): Prime focal length pills step 24mm -> 35mm -> 50mm -> 85mm!
+      const primes = ["pp-16", "pp-24", "pp-35", "pp-50", "pp-85"];
+      function setPrime(activeId) {
+        primes.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.classList.toggle("on", id === activeId);
+        });
+      }
+      tl.call(() => setPrime("pp-24"), null, 4.840);
+      tl.call(() => setPrime("pp-35"), null, 5.280);
+      tl.call(() => setPrime("pp-50"), null, 5.720);
+      tl.call(() => setPrime("pp-85"), null, 6.160);
+
+      tl.to("#s1", { autoAlpha: 0, duration: 0.16, ease: "power2.in" }, 6.900);
+
+      // ===================================================================
+      // SCENE 2: DROP 1 — FOR AI FILMMAKERS: AAA 6-DOF STUDIO (7.040s - 14.080s)
+      // ===================================================================
+      tl.set("#s2", { autoAlpha: 1 }, 7.040);
+      shock("#s2-ring", 7.040, 7.2);
+      tl.fromTo("#s2-win", { y: 30, scale: 0.95, autoAlpha: 0 }, { y: 0, scale: 1.0, autoAlpha: 1, duration: 0.42, ease: "back.out(1.5)", immediateRender: false }, 7.040);
+      tl.fromTo(["#s2-c1", "#s2-c2", "#s2-c3"], { x: 34, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 0.38, stagger: 0.14, ease: "expo.out", immediateRender: false }, 7.160);
+
+      // Continuous parallax motion on 3D viewfinder plates + smooth cross-dissolves along the spline!
+      tl.fromTo("#s2-img-a", { scale: 1.0 }, { scale: 1.07, duration: 2.8, ease: "none", immediateRender: false }, 7.040);
+      tl.to("#s2-img-b", { autoAlpha: 1, duration: 0.55, ease: "sine.inOut" }, 9.460);
+      tl.fromTo("#s2-img-b", { scale: 1.02 }, { scale: 1.08, duration: 2.6, ease: "none", immediateRender: false }, 9.460);
+      tl.to("#s2-focus-box", { x: 108, y: 8, scale: 1.04, duration: 0.55, ease: "sine.inOut" }, 9.460);
+      tl.to("#s2-img-c", { autoAlpha: 1, duration: 0.55, ease: "sine.inOut" }, 11.880);
+      tl.fromTo("#s2-img-c", { scale: 1.01 }, { scale: 1.07, duration: 2.2, ease: "none", immediateRender: false }, 11.880);
+
+      // 8.800s (wire_swish): Draw glowing Catmull-Rom 3D camera spline across viewfinder!
+      tl.to("#s2-curve-hi", { strokeDashoffset: 0, duration: 2.6, ease: "power2.inOut" }, 7.920);
+      tl.to("#s2-k2-dot", { autoAlpha: 1, duration: 0.25 }, 9.680);
+      tl.call(() => {
+        document.getElementById("kfn-1").classList.remove("active");
+        document.getElementById("kfn-2").classList.add("active");
+        document.getElementById("s2-lens-readout").textContent = "35mm · f/1.8 · TECHNOCRANE";
+      }, null, 9.680);
+
+      // 10.560s..11.220s (4 rig ticks): Highlight physical stabilization rigs on beat subdivisions!
+      [0, 1, 2, 3, 4, 5].forEach((idx, i) => {
+        tl.call(() => {
+          for (let j = 0; j < 6; j++) {
+            document.getElementById(`rc-${j}`).classList.toggle("lit", j === idx);
+          }
+        }, null, 10.560 + i * 0.220);
+      });
+
+      // 11.880s (lens_dial): Optical f/1.8 Rack-Focus box glides & locks dead-center onto Hero Close-Up head/eyes!
+      tl.to("#s2-k3-dot", { autoAlpha: 1, duration: 0.25 }, 11.880);
+      tl.to("#s2-focus-box", { x: 128, y: -42, scale: 1.26, duration: 0.65, ease: "expo.out" }, 11.880);
+      tl.call(() => {
+        document.getElementById("kfn-2").classList.remove("active");
+        document.getElementById("kfn-3").classList.add("active");
+        document.getElementById("s2-lens-readout").textContent = "55mm · f/1.8 · RACK-FOCUS LOCK";
+        document.getElementById("s2-focus-label").textContent = "OPTICAL DOF LOCK · 55mm · f/1.8";
+      }, null, 11.880);
+
+      // 13.780s (Pre-Chorus Breath-Silence Coil + 35mm Mechanical Shutter!):
+      tl.fromTo("#s2-shutter-flash", { autoAlpha: 0.95 }, { autoAlpha: 0, duration: 0.28, ease: "power2.out", immediateRender: false }, 13.780);
+      tl.to("#s2-win", { scale: 1.018, duration: 0.28, ease: "back.out(2)" }, 13.780);
+      tl.to("#s2", { autoAlpha: 0, duration: 0.14, ease: "power2.in" }, 13.960);
+
+      // ===================================================================
+      // SCENE 3: CHORUS DROP — GUIDANCE-AWARE 4-PASS PACKS (14.080s - 21.120s)
+      // ===================================================================
+      tl.set("#s3", { autoAlpha: 1 }, 14.080);
+      shock("#s3-ring", 14.080, 7.5);
+      tl.fromTo("#s3-hdr", { y: -24, autoAlpha: 0 }, { y: 0, autoAlpha: 1, duration: 0.38, ease: "expo.out", immediateRender: false }, 14.080);
+
+      // Beat-locked 3-column pass slam + export dock!
+      tl.set(["#pcard-1", "#pcard-2", "#pcard-3", "#s3-bar"], { autoAlpha: 0, y: 28 }, 14.080);
+      tl.to("#pcard-1", { y: 0, autoAlpha: 1, duration: 0.36, ease: "back.out(1.65)" }, 14.300);
+      tl.to("#pcard-2", { y: 0, autoAlpha: 1, duration: 0.36, ease: "back.out(1.65)" }, 14.960);
+      tl.to("#pcard-3", { y: 0, autoAlpha: 1, duration: 0.36, ease: "back.out(1.65)" }, 15.620);
+
+      // Continuous subtle zoom inside pass monitors so every frame moves smoothly
+      tl.fromTo("#s3 .pass-screen img", { scale: 1.0 }, { scale: 1.075, duration: 6.8, ease: "none", immediateRender: false }, 14.200);
+
+      // 16.500s: Seedance / HappyWan / Veo / Kling export dock pops in!
+      tl.fromTo("#s3-bar", { y: 22, scale: 0.96, autoAlpha: 0 }, { y: 0, scale: 1.0, autoAlpha: 1, duration: 0.40, ease: "back.out(1.7)", immediateRender: false }, 16.500);
+      tl.to("#s3", { autoAlpha: 0, duration: 0.16, ease: "power2.in" }, 20.980);
+
+      // ===================================================================
+      // SCENE 4: BREAKDOWN & RISER — 2.1 MB / 0.0% IDLE CPU (21.120s - 28.160s)
+      // ===================================================================
+      tl.set("#s4", { autoAlpha: 1 }, 21.120);
+      tl.set(["#s4-b1", "#s4-b2", "#s4-b3", "#s4-riser"], { y: 26, autoAlpha: 0 }, 21.120);
+
+      tl.to("#s4-b1", { y: 0, autoAlpha: 1, duration: 0.38, ease: "back.out(1.6)" }, 21.240);
+      tl.to("#s4-b2", { y: 0, autoAlpha: 1, duration: 0.38, ease: "back.out(1.6)" }, 21.560);
+      tl.to("#s4-b3", { y: 0, autoAlpha: 1, duration: 0.38, ease: "back.out(1.6)" }, 21.880);
+
+      // Animate CPU gauge smoothly dropping from 48.0% down to 0.0% IDLE!
+      const cpuObj = { val: 48.0 };
+      const cpuEl = document.getElementById("cpu-num");
+      tl.to(cpuObj, {
+        val: 0.0,
+        duration: 1.45,
+        ease: "expo.out",
+        onUpdate: () => {
+          cpuEl.textContent = cpuObj.val.toFixed(1);
+        },
+      }, 22.600);
+
+      // 24.640s -> 28.160s (2-Bar Sweeping Digital Riser): MCP Bridge charge bar sweeps 0% -> 100%!
+      tl.to("#s4-riser", { y: 0, autoAlpha: 1, duration: 0.36, ease: "expo.out" }, 24.640);
+      tl.to("#s4-charge-fill", { width: "100%", duration: 3.35, ease: "power2.in" }, 24.680);
+      tl.to(["#s4-b1", "#s4-b2", "#s4-b3"], { y: -6, duration: 3.3, ease: "sine.inOut" }, 24.700);
+      tl.to("#s4", { autoAlpha: 0, duration: 0.14, ease: "power2.in" }, 28.040);
+
+      // ===================================================================
+      // SCENE 5: FINAL CLIMAX — AI AGENT MCP + SCULTA <10MS (28.160s - 38.720s)
+      // ===================================================================
+      tl.set("#s5", { autoAlpha: 1 }, 28.160);
+      shock("#s5-ring", 28.160, 7.6);
+      tl.fromTo("#s5-term", { x: -34, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 0.42, ease: "expo.out", immediateRender: false }, 28.160);
+      tl.fromTo("#s5-cs", { x: 34, autoAlpha: 0 }, { x: 0, autoAlpha: 1, duration: 0.42, ease: "expo.out", immediateRender: false }, 28.260);
+
+      tl.set(["#ms-1", "#ms-2", "#ms-3"], { autoAlpha: 0.32, x: -10 }, 28.160);
+      tl.set(["#csc-1", "#csc-2", "#csc-3"], { scale: 0.92, autoAlpha: 0.16 }, 28.160);
+      tl.set(["#qa-1", "#qa-2", "#qa-3", "#qa-4"], { y: 10, autoAlpha: 0.18 }, 28.160);
+      tl.set("#s5-bench", { y: 16, autoAlpha: 0 }, 28.160);
+
+      // 28.600s -> 29.480s: Live 3-Shot Contact Sheet cells snap in immediately on the 0.440s beat grid!
+      tl.to("#ms-1", { autoAlpha: 1, x: 0, duration: 0.32, ease: "power3.out" }, 28.480);
+      tl.to("#csc-1", { scale: 1.0, autoAlpha: 1, duration: 0.34, ease: "back.out(1.7)" }, 28.600);
+      tl.to("#csc-2", { scale: 1.0, autoAlpha: 1, duration: 0.34, ease: "back.out(1.7)" }, 29.040);
+      tl.to("#csc-3", { scale: 1.0, autoAlpha: 1, duration: 0.34, ease: "back.out(1.7)" }, 29.480);
+      tl.fromTo("#s5 .cs-cell img", { scale: 1.0 }, { scale: 1.08, duration: 9.1, ease: "none", immediateRender: false }, 28.600);
+      tl.call(() => document.getElementById("ms-1").classList.add("done"), null, 31.240);
+
+      // 32.120s -> 33.440s: Step 2 Telemetry QA pills lock green!
+      tl.to("#ms-2", { autoAlpha: 1, x: 0, duration: 0.34, ease: "power3.out" }, 32.120);
+      tl.call(() => document.getElementById("ms-2").classList.add("done"), null, 33.440);
+      tl.to(["#qa-1", "#qa-2", "#qa-3", "#qa-4"], { y: 0, autoAlpha: 1, duration: 0.30, stagger: 0.08, ease: "back.out(1.6)" }, 33.000);
+
+      // 34.320s -> 36.080s: Step 3 0ms Incremental .shotlist.json + zion bench!
+      tl.to("#ms-3", { autoAlpha: 1, x: 0, duration: 0.34, ease: "power3.out" }, 34.320);
+      tl.call(() => document.getElementById("ms-3").classList.add("done"), null, 35.640);
+      tl.to("#s5-bench", { y: 0, autoAlpha: 1, duration: 0.40, ease: "back.out(1.7)" }, 35.640);
+
+      tl.to("#s5", { autoAlpha: 0, duration: 0.16, ease: "power2.in" }, 38.580);
+
+      // ===================================================================
+      // SCENE 6: END SLATE (38.720s) & 42.240S HARD-STOP BUTTON -> 45.000S
+      // ===================================================================
+      tl.set("#s6", { autoAlpha: 1 }, 38.720);
+      tl.set(["#s6-icon", "#s6-wordmark", "#s6-tagline", "#s6-cta", "#s6-specs", "#s6-neomyth"], { y: 26, autoAlpha: 0 }, 38.720);
+
+      tl.fromTo("#s6-icon", { scale: 0.48, y: 30, autoAlpha: 0 }, { scale: 1.0, y: 0, autoAlpha: 1, duration: 0.42, ease: "back.out(1.8)", immediateRender: false }, 38.720);
+      tl.fromTo("#s6-wordmark", { scale: 0.90, y: 22, autoAlpha: 0 }, { scale: 1.0, y: 0, autoAlpha: 1, duration: 0.38, ease: "expo.out", immediateRender: false }, 38.800);
+      tl.to("#s6-tagline", { y: 0, autoAlpha: 1, duration: 0.34, ease: "power3.out" }, 38.940);
+      tl.fromTo("#s6-cta", { scale: 0.92, y: 20, autoAlpha: 0 }, { scale: 1.0, y: 0, autoAlpha: 1, duration: 0.36, ease: "back.out(1.75)", immediateRender: false }, 39.120);
+      tl.to("#s6-specs", { y: 0, autoAlpha: 1, duration: 0.34, ease: "power2.out" }, 39.340);
+      tl.to("#s6-neomyth", { y: 0, autoAlpha: 1, duration: 0.34, ease: "power2.out" }, 39.560);
+
+      // Pre-button coil float (40.90s -> 42.23s)
+      tl.to("#s6-icon", { y: -7, duration: 1.32, ease: "sine.inOut" }, 40.900);
+
+      // 42.240s: HARD-STOP BAR-25 DOWNBEAT BUTTON SLAM!!
+      shock("#s6-ring", 42.240, 7.8);
+      shock("#s6-ring-2", 42.310, 6.4);
+      tl.fromTo(
+        "#s6-icon",
+        { scale: 1.16, y: -14 },
+        { scale: 1.0, y: 0, duration: 0.68, ease: "elastic.out(1.15, 0.45)", immediateRender: false },
+        42.240
+      );
+      tl.fromTo(
+        "#s6-cta",
+        { scale: 1.06 },
+        { scale: 1.0, duration: 0.48, ease: "back.out(2)", immediateRender: false },
+        42.240
+      );
+
+      // Continuous natural reverb ring-out float right through frame 1,350 (45.000s)!
+      tl.to("#s6-icon", { y: -10, scale: 1.022, duration: 2.08, ease: "sine.inOut" }, 42.920);
+      tl.to("#s6-cta", { y: -5, duration: 2.08, ease: "sine.inOut" }, 42.920);
+
+      renderFxAtTime(0);
+      window.__timelines["main"] = tl;
+      tl.seek(0);
+    })();
+  </script>
+</body>
+</html>

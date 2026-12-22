@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDisplayName</key>
+  <string>Zion</string>
+  <key>CFBundleExecutable</key>
+  <string>Zion</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleIdentifier</key>
+  <string>ai.neomyth.zion</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Zion</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>4.1.0</string>
+  <key>CFBundleVersion</key>
+  <string>4.1.0</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.video</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>13.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSHumanReadableCopyright</key>
+  <string>Copyright © 2026 NeoMyth.ai. All rights reserved.</string>
+  <key>SUFeedURL</key>
+  <string>https://releases.neomyth.ai/zion/appcast.xml</string>
+  <key>SUPublicEDKey</key>
+  <string>7bX8m9K2vQ4pL1wR5tY8uI0oP3aS6dF9gH2jK5lZ8xC=</string>
+</dict>
+</plist>

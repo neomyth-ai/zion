@@ -1,0 +1,40 @@
+{
+  "name": "zion-camera-lab",
+  "version": "4.1.0",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/neomyth-ai/zion.git"
+  },
+  "type": "module",
+  "scripts": {
+    "setup": "zsh ./scripts/setup.sh",
+    "dev": "NODE_OPTIONS='--preserve-symlinks' vite --port 5179",
+    "build:encoder": "/usr/bin/swiftc -O -target arm64-apple-macos13.0 macos/ZionAVEncoder.swift -framework Foundation -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework ImageIO -o dist-server/ZionAVEncoder",
+    "build:server": "mkdir -p dist-server && npm run build:encoder && node --preserve-symlinks -e 'require(\"esbuild\").buildSync({entryPoints:[\"server/standaloneServer.ts\"],bundle:true,platform:\"node\",format:\"esm\",target:\"node20\",outfile:\"dist-server/server.mjs\"})'",
+    "build": "NODE_OPTIONS='--preserve-symlinks' tsc -b && NODE_OPTIONS='--preserve-symlinks' vite build && npm run build:server",
+    "start": "node ./dist-server/server.mjs",
+    "icons": "zsh ./scripts/generate-icns.sh",
+    "build:dmg": "zsh ./scripts/build-macos-dmg.sh",
+    "build:dmg:test": "ZION_ENV=test zsh ./scripts/build-macos-dmg.sh",
+    "build:dmg:all": "ZION_ENV=both zsh ./scripts/build-macos-dmg.sh",
+    "preview": "NODE_OPTIONS='--preserve-symlinks' vite preview --port 5179",
+    "zion": "node ./cli/zion.mjs",
+    "mcp": "node ./mcp/zion-mcp-server.mjs",
+    "test": "node ./tests/run_all_p0.mjs"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.177.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@types/three": "^0.177.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "typescript": "~5.8.3",
+    "vite": "^6.3.5"
+  }
+}

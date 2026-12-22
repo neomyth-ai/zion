@@ -1,0 +1,164 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" fill="none">
+  <title>Zion — Test Environment App Icon (Obsidian Black &amp; Molten Orange)</title>
+  <defs>
+    <!-- Deep Obsidian Matte Squircle Base -->
+    <linearGradient id="test-bg-base" x1="10%" y1="8%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#231819" />
+      <stop offset="38%" stop-color="#141318" />
+      <stop offset="78%" stop-color="#0B0D14" />
+      <stop offset="100%" stop-color="#070910" />
+    </linearGradient>
+
+    <!-- Warm Top-Left Molten Copper Corner Backlight -->
+    <radialGradient id="test-corner-flare" cx="9%" cy="9%" r="58%" fx="7%" fy="7%">
+      <stop offset="0%" stop-color="#FF7A2E" stop-opacity="0.62" />
+      <stop offset="22%" stop-color="#B84A1E" stop-opacity="0.34" />
+      <stop offset="56%" stop-color="#522116" stop-opacity="0.14" />
+      <stop offset="100%" stop-color="#0B0D14" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Subtle Bottom-Left Warm Bounce Glow from Z -->
+    <radialGradient id="test-center-bounce" cx="38%" cy="62%" r="50%">
+      <stop offset="0%" stop-color="#FF6814" stop-opacity="0.18" />
+      <stop offset="65%" stop-color="#7A2404" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#090B12" stop-opacity="0" />
+    </radialGradient>
+
+    <!-- Glowing Top-Left Copper-Amber Rim -> Cool Graphite Bottom-Right Rim -->
+    <linearGradient id="test-rim-stroke" x1="4%" y1="4%" x2="92%" y2="94%">
+      <stop offset="0%" stop-color="#FFB978" stop-opacity="0.95" />
+      <stop offset="16%" stop-color="#E06626" stop-opacity="0.68" />
+      <stop offset="44%" stop-color="#524144" stop-opacity="0.36" />
+      <stop offset="100%" stop-color="#3C4458" stop-opacity="0.42" />
+    </linearGradient>
+
+    <!-- Piece 1 (Back): Bottom Horizontal Ribbon — Deep Burnt Amber under left fold -> Bright Tangerine Tip -->
+    <linearGradient id="test-z-bottom" x1="290" y1="726" x2="812" y2="650" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#6E1800" />
+      <stop offset="28%" stop-color="#A82C00" />
+      <stop offset="62%" stop-color="#EE610A" />
+      <stop offset="88%" stop-color="#FF8E25" />
+      <stop offset="100%" stop-color="#FFC76B" />
+    </linearGradient>
+
+    <!-- Piece 2 (Middle): Center Diagonal Ribbon — Shaded Crimson under top fold -> Glowing Gold-Orange Bottom-Left Nose -->
+    <linearGradient id="test-z-diag" x1="760" y1="282" x2="256" y2="764" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#7A1D00" />
+      <stop offset="22%" stop-color="#BE3700" />
+      <stop offset="54%" stop-color="#EC5D08" />
+      <stop offset="82%" stop-color="#FF9628" />
+      <stop offset="100%" stop-color="#FFD075" />
+    </linearGradient>
+
+    <!-- Piece 3 (Front): Top Horizontal Ribbon — Bright Gold-Cream Left Tip -> Rich Molten Orange Right Nose -->
+    <linearGradient id="test-z-top" x1="246" y1="358" x2="798" y2="274" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFE19C" />
+      <stop offset="22%" stop-color="#FFAD46" />
+      <stop offset="56%" stop-color="#FC6E0E" />
+      <stop offset="86%" stop-color="#D84300" />
+      <stop offset="100%" stop-color="#AC2F00" />
+    </linearGradient>
+
+    <!-- Specular Rim Edge along Z -->
+    <linearGradient id="test-z-rim" x1="246" y1="238" x2="810" y2="786" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF0C4" stop-opacity="0.62" />
+      <stop offset="45%" stop-color="#FF9A3D" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#FFD082" stop-opacity="0.38" />
+    </linearGradient>
+
+    <!-- Generous Unclipped Ambient Drop Shadow + Warm Orange Emissive Halo under Z -->
+    <filter id="test-z-shadow" x="-25%" y="-25%" width="150%" height="155%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="22" stdDeviation="19" flood-color="#000000" flood-opacity="0.80" />
+      <feDropShadow dx="-4" dy="8" stdDeviation="14" flood-color="#FF5900" flood-opacity="0.22" />
+    </filter>
+
+    <!-- Deep Rich Burnt-Crimson Fold Crease Occlusion Filters -->
+    <filter id="test-fold-ao-top" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="-6" dy="13" stdDeviation="11" flood-color="#3B0900" flood-opacity="0.82" />
+    </filter>
+    <filter id="test-fold-ao-bot" x="-25%" y="-25%" width="150%" height="150%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="11" dy="8" stdDeviation="11" flood-color="#3B0900" flood-opacity="0.85" />
+    </filter>
+
+    <!-- Master Continuous 180°-Symmetric Origami Z Silhouette -->
+    <clipPath id="test-z-clip">
+      <path d="
+        M 392 238
+        L 754 238
+        C 796 238, 816 274, 786 312
+        L 502 638
+        L 804 638
+        C 813 638, 817 645, 811 653
+        L 724 762
+        C 710 778, 692 786, 666 786
+        L 302 786
+        C 260 786, 240 750, 270 712
+        L 554 386
+        L 252 386
+        C 243 386, 239 379, 245 371
+        L 332 262
+        C 346 246, 364 238, 392 238
+        Z
+      " />
+    </clipPath>
+  </defs>
+
+  <!-- Outer Obsidian Squircle + Top-Left Molten Copper Rim Glow -->
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#test-bg-base)" />
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#test-corner-flare)" />
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="url(#test-center-bounce)" />
+  <rect x="35" y="35" width="954" height="954" rx="221" stroke="url(#test-rim-stroke)" stroke-width="6" />
+
+  <!-- Sculpted 3-Ribbon Molten-Orange Z -->
+  <g filter="url(#test-z-shadow)">
+    <g clip-path="url(#test-z-clip)">
+      <!-- 1. Bottom Horizontal Ribbon -->
+      <path d="M 220 626 L 836 626 L 836 806 L 220 806 Z" fill="url(#test-z-bottom)" />
+
+      <!-- 2. Center Diagonal Ribbon (folds over Bottom Ribbon at bottom-left) -->
+      <g filter="url(#test-fold-ao-bot)">
+        <path d="
+          M 544 374
+          L 826 232
+          L 826 326
+          L 502 638
+          C 430 676, 336 726, 250 764
+          L 228 718
+          Z
+        " fill="url(#test-z-diag)" />
+      </g>
+
+      <!-- 3. Top Horizontal Ribbon (folds over Diagonal Ribbon at top-right) -->
+      <g filter="url(#test-fold-ao-top)">
+        <path d="
+          M 226 222
+          L 820 222
+          L 806 260
+          C 722 302, 630 350, 554 386
+          L 226 386
+          Z
+        " fill="url(#test-z-top)" />
+      </g>
+    </g>
+
+    <!-- Warm Specular Bevel Rim around Z Perimeter -->
+    <path d="
+      M 392 238
+      L 754 238
+      C 796 238, 816 274, 786 312
+      L 502 638
+      L 804 638
+      C 813 638, 817 645, 811 653
+      L 724 762
+      C 710 778, 692 786, 666 786
+      L 302 786
+      C 260 786, 240 750, 270 712
+      L 554 386
+      L 252 386
+      C 243 386, 239 379, 245 371
+      L 332 262
+      C 346 246, 364 238, 392 238
+      Z
+    " stroke="url(#test-z-rim)" stroke-width="2.5" />
+  </g>
+</svg>

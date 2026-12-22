@@ -1,0 +1,61 @@
+{
+  "version": "4.0",
+  "name": "Golden_4_0_Fixture",
+  "shotName": "SH01_LEGACY_CHECK",
+  "aspectRatio": "9:16",
+  "lighting": "golden",
+  "props": [
+    {
+      "id": "door-1",
+      "name": "Stone Door",
+      "kind": "wall",
+      "position": [0, 0, -6],
+      "rotationY": 0,
+      "scale": [3, 4, 0.4],
+      "transformTrack": [
+        { "timeSec": 0, "position": [0, 0, -6] },
+        { "timeSec": 2, "position": [2.5, 0, -6] }
+      ]
+    }
+  ],
+  "actors": [
+    {
+      "id": "lead-actor",
+      "name": "Lead",
+      "archetype": "hero",
+      "pose": "standing",
+      "prop": "none",
+      "position": [0, 0, -2],
+      "rotationY": 0,
+      "tint": "#d97706",
+      "motionPath": {
+        "startDelaySec": 0,
+        "autoFaceDirection": true,
+        "gait": "walk",
+        "waypoints": [
+          { "id": "wp-1", "label": "Mark B", "position": [0, 0, -3.5], "travelSec": 2, "staySec": 0 }
+        ]
+      },
+      "actionTrack": [
+        { "timeSec": 0.4, "pose": "standing" },
+        { "timeSec": 1.6, "pose": "point_forward" }
+      ]
+    }
+  ],
+  "keyframes": [
+    {
+      "id": "kf-1",
+      "label": "M1",
+      "position": [0, 1.6, 2],
+      "yaw": 0,
+      "pitch": 0,
+      "roll": 0,
+      "focalLengthMm": 50,
+      "targetActorId": "lead-actor",
+      "framingOffsetYaw": 0,
+      "framingOffsetPitch": 0,
+      "staySec": 0,
+      "travelSec": 2
+    }
+  ]
+}

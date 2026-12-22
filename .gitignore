@@ -1,0 +1,27 @@
+node_modules
+node_modules/
+dist
+dist/
+dist-server
+dist-server/
+tsconfig.tsbuildinfo
+Zion.app/
+Zion Test.app/
+*.app
+*.app.zip
+*.dmg
+exports
+exports/
+projects
+projects/
+*.log
+.DS_Store
+*.bak-*
+promo/sfx_used/
+promo/*.wav
+promo/*.mp3
+promo/*.mp4
+promo/.hyperframes/
+promo/renders/
+promo/snapshots/
+
