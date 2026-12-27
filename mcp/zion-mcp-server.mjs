@@ -2866,7 +2866,7 @@ async function handleRpcRequest(msg) {
   const { id, method, params } = msg;
 
   if (method === '__zion_eof__') {
-    setTimeout(() => process.exit(0), 60).unref();
+    setTimeout(() => process.exit(0), 60);
     if (activeOutputStream !== process.stdout && typeof activeOutputStream.end === 'function') {
       activeOutputStream.end(() => process.exit(0));
     } else {

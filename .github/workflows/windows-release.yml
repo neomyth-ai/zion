@@ -211,45 +211,14 @@ jobs:
           if ($ver -ne "4.2.0") { throw "Expected zion.exe version 4.2.0, got $ver" }
 
           # Verify zion.exe --mcp over Node child_process stdio (Claude Desktop, Claude Code & Cursor transport)
-          $mcpVerifyJs = @'
-          const { spawn } = require('node:child_process');
-          const cli = process.argv[1];
-          const child = spawn(cli, ['--mcp'], { stdio: ['pipe', 'pipe', 'inherit'] });
-          let buf = '';
-          const got = [];
-          const timer = setTimeout(() => {
-            console.error('Timed out waiting for zion.exe --mcp');
-            try { child.kill(); } catch {}
-            process.exit(1);
-          }, 15000);
-          child.on('exit', (code) => {
-            if (got.length < 2) {
-              console.error('zion.exe --mcp exited prematurely with code ' + code);
-              process.exit(1);
-            }
-          });
-          child.stdout.on('data', (d) => {
-            buf += d.toString('utf8');
-            let idx;
-            while ((idx = buf.indexOf('\n')) !== -1) {
-              const line = buf.slice(0, idx).trim();
-              buf = buf.slice(idx + 1);
-              if (!line) continue;
-              got.push(JSON.parse(line));
-              if (got.length >= 2) {
-                clearTimeout(timer);
-                const count = got[1]?.result?.tools?.length || 0;
-                console.log('Verified zion.exe --mcp exposes ' + count + ' native tools on Windows!');
-                try { child.stdin.end(); child.kill(); } catch {}
-                process.exit(count >= 11 ? 0 : 1);
-              }
-            }
-          });
-          child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } }) + '\n');
-          child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\n');
-          '@
-          node --input-type=commonjs -e $mcpVerifyJs $cli
+          node tests/windows_cli_mcp.test.mjs $cli
           if ($LASTEXITCODE -ne 0) { throw "zion.exe --mcp stdio verification failed" }
+
+          # Ensure ffmpeg is available for frame-decode pixel assertions in tests/a0_2_procedural_life.test.mjs
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            Write-Host "Installing ffmpeg test helper via Chocolatey..."
+            choco install ffmpeg -y --no-progress
+          }
 
           $winTests = @(
             "tests/a0_4_migrations.test.mjs",

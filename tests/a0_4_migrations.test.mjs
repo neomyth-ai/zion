@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -33,8 +33,12 @@ esbuild.buildSync({
   outfile: migBundleOut,
 });
 
-const { openAndMigrateJsonFileOnDisk, assertWritableSchemaDocument } = await import(bundleOut);
-const { CURRENT_SCHEMA_VERSION, canonicalizeShotSignatureForHash } = await import(migBundleOut);
+const { openAndMigrateJsonFileOnDisk, assertWritableSchemaDocument } = await import(
+  pathToFileURL(bundleOut).href
+);
+const { CURRENT_SCHEMA_VERSION, canonicalizeShotSignatureForHash } = await import(
+  pathToFileURL(migBundleOut).href
+);
 
 try {
   // 1. Checked-in Golden 4.0 Fixture Migration + .bak-4.0 Backup + Legacy Explicit Defaults

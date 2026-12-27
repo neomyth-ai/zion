@@ -174,7 +174,7 @@ export function zionAgentBridgePlugin(): Plugin {
         bin: customBin,
         glArgs:
           process.platform === 'win32'
-            ? ['--use-gl=angle', '--use-angle=d3d11']
+            ? ['--enable-gpu', '--enable-gpu-rasterization', '--enable-unsafe-swiftshader']
             : process.platform === 'darwin'
             ? ['--use-gl=angle', '--use-angle=metal']
             : ['--use-gl=angle'],
@@ -199,7 +199,7 @@ export function zionAgentBridgePlugin(): Plugin {
         if (fs.existsSync(cand)) {
           return {
             bin: cand,
-            glArgs: ['--use-gl=angle', '--use-angle=d3d11', '--enable-gpu'],
+            glArgs: ['--enable-gpu', '--enable-gpu-rasterization', '--enable-unsafe-swiftshader'],
           };
         }
       }

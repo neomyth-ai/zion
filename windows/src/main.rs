@@ -875,7 +875,7 @@ fn main() {
     let builder = {
         use wry::WebViewBuilderExtWindows;
         builder.with_additional_browser_args(
-            "--use-angle=d3d11 --enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --autoplay-policy=no-user-gesture-required",
+            "--enable-gpu-rasterization --enable-zero-copy --ignore-gpu-blocklist --enable-webgl --enable-unsafe-swiftshader --autoplay-policy=no-user-gesture-required",
         )
     };
 
