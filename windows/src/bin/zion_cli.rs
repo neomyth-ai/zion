@@ -7,6 +7,7 @@
 //! so `zion.exe --mcp` works seamlessly whether spawned by Claude Desktop / Cursor / Node (`libuv`
 //! overlapped named pipes) or PowerShell / CMD (synchronous anonymous pipes).
 
+#[cfg(not(windows))]
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
