@@ -3131,4 +3131,9 @@ function handleStdinClosed() {
 
 process.stdin.on('end', handleStdinClosed);
 process.stdin.on('close', handleStdinClosed);
-process.stdin.on('error', handleStdinClosed);
+process.stdin.on('error', (err) => {
+  if (err && err.code !== 'EOF' && err.code !== 'EPIPE') {
+    process.stderr.write(`[zion-mcp] stdin error: ${err.code || err.message}\n`);
+  }
+  handleStdinClosed();
+});

@@ -210,8 +210,17 @@ jobs:
           Write-Host "zion.exe --version => $ver"
           if ($ver -ne "4.2.0") { throw "Expected zion.exe version 4.2.0, got $ver" }
 
-          # Test zion.exe --mcp over Node child_process stdio (exact transport used by Claude Desktop & Cursor on Windows)
-          $mcpVerifyJs = @"
+          # 1. Verify zion.exe --mcp over PowerShell synchronous pipe
+          $mcpInput = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}'
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+          ) -join "`n"
+          $psMcpRaw = $mcpInput | & $cli --mcp | Out-String
+          $psLines = @($psMcpRaw -split "`r?`n" | Where-Object { $_.Trim() -ne "" })
+          if ($psLines.Count -lt 2) { throw "PowerShell pipe zion.exe --mcp failed: $psMcpRaw" }
+
+          # 2. Verify zion.exe --mcp over Node child_process FILE_FLAG_OVERLAPPED stdio (Claude Desktop & Cursor transport)
+          $mcpVerifyJs = @'
           const { spawn } = require('node:child_process');
           const cli = process.argv[1];
           const child = spawn(cli, ['--mcp'], { stdio: ['pipe', 'pipe', 'inherit'] });
@@ -222,6 +231,12 @@ jobs:
             try { child.kill(); } catch {}
             process.exit(1);
           }, 15000);
+          child.on('exit', (code) => {
+            if (got.length < 2) {
+              console.error('zion.exe --mcp exited prematurely with code ' + code);
+              process.exit(1);
+            }
+          });
           child.stdout.on('data', (d) => {
             buf += d.toString('utf8');
             let idx;
@@ -233,7 +248,7 @@ jobs:
               if (got.length >= 2) {
                 clearTimeout(timer);
                 const count = got[1]?.result?.tools?.length || 0;
-                console.log('Verified zion.exe --mcp exposes ' + count + ' native tools on Windows');
+                console.log('Verified zion.exe --mcp exposes ' + count + ' native tools across BOTH PowerShell & Node overlapped pipes!');
                 try { child.stdin.end(); child.kill(); } catch {}
                 process.exit(count >= 11 ? 0 : 1);
               }
@@ -241,7 +256,7 @@ jobs:
           });
           child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05' } }) + '\n');
           child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }) + '\n');
-          "@
+'@
           node --input-type=commonjs -e $mcpVerifyJs $cli
           if ($LASTEXITCODE -ne 0) { throw "zion.exe --mcp stdio verification failed" }
 
