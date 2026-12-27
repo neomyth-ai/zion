@@ -16,7 +16,6 @@ const child = spawn(cliPath, ['--mcp'], {
   stdio: ['pipe', 'pipe', 'inherit'],
   env: {
     ...process.env,
-    ZION_MCP_DEBUG: process.env.ZION_MCP_DEBUG || '1',
   },
 });
 

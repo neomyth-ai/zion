@@ -15,7 +15,7 @@ name = "ZionAVEncoder"
 path = "src/bin/zion_av_encoder.rs"
 
 [[bin]]
-name = "zion"
+name = "zion-cli"
 path = "src/bin/zion_cli.rs"
 
 [dependencies]

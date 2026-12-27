@@ -55,7 +55,7 @@ jobs:
         shell: pwsh
         run: |
           cargo build --release --target x86_64-pc-windows-msvc
-          foreach ($bin in @("Zion.exe", "ZionAVEncoder.exe", "zion.exe")) {
+          foreach ($bin in @("Zion.exe", "ZionAVEncoder.exe", "zion-cli.exe")) {
             $item = Get-Item "target\x86_64-pc-windows-msvc\release\$bin"
             $mb = [math]::Round($item.Length / 1MB, 2)
             Write-Host "Built x64 $bin ($mb MB)"
@@ -66,7 +66,7 @@ jobs:
         shell: pwsh
         run: |
           cargo build --release --target aarch64-pc-windows-msvc
-          foreach ($bin in @("Zion.exe", "ZionAVEncoder.exe", "zion.exe")) {
+          foreach ($bin in @("Zion.exe", "ZionAVEncoder.exe", "zion-cli.exe")) {
             $item = Get-Item "target\aarch64-pc-windows-msvc\release\$bin"
             $mb = [math]::Round($item.Length / 1MB, 2)
             Write-Host "Built ARM64 $bin ($mb MB)"
@@ -88,8 +88,7 @@ jobs:
 
             Copy-Item "windows\target\$($pair.Triple)\release\Zion.exe" -Destination "$stage\Zion.exe" -Force
             Copy-Item "windows\target\$($pair.Triple)\release\ZionAVEncoder.exe" -Destination "$stage\ZionAVEncoder.exe" -Force
-            Copy-Item "windows\target\$($pair.Triple)\release\zion.exe" -Destination "$stage\zion.exe" -Force
-            Copy-Item "windows\target\$($pair.Triple)\release\zion.exe" -Destination "$stage\bin\zion.exe" -Force
+            Copy-Item "windows\target\$($pair.Triple)\release\zion-cli.exe" -Destination "$stage\bin\zion.exe" -Force
 
             $nodeUrl = "https://nodejs.org/dist/$nodeVer/$($pair.NodeArch)/node.exe"
             Write-Host "Downloading standalone Node runtime ($nodeUrl)..."
