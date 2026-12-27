@@ -510,8 +510,14 @@ try {
   );
 } finally {
   serverProc.kill('SIGTERM');
-  fs.rmSync(tempSupport, { recursive: true, force: true });
-  fs.rmSync(tempOutVaried, { recursive: true, force: true });
-  fs.rmSync(tempOutLock, { recursive: true, force: true });
-  fs.rmSync(tempOutCarry, { recursive: true, force: true });
+  if (serverProc.exitCode === null) {
+    await new Promise((r) => {
+      serverProc.once('exit', r);
+      setTimeout(r, 1500);
+    });
+  }
+  fs.rmSync(tempSupport, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
+  fs.rmSync(tempOutVaried, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
+  fs.rmSync(tempOutLock, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
+  fs.rmSync(tempOutCarry, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
 }

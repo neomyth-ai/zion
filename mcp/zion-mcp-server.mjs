@@ -3110,3 +3110,18 @@ process.stdin.on('data', (chunk) => {
     }
   }
 });
+
+process.stdin.on('end', () => {
+  const leftover = incomingBuffer.toString('utf8').trim();
+  incomingBuffer = Buffer.alloc(0);
+  if (leftover && leftover.startsWith('{')) {
+    try {
+      enqueueRpcRequest(JSON.parse(leftover));
+    } catch {
+      // ignore trailing partial bytes
+    }
+  }
+  rpcExecutionChain.finally(() => {
+    setTimeout(() => process.exit(0), 20);
+  });
+});

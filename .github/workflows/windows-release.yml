@@ -2,8 +2,6 @@ name: Zion Windows 10/11 Build, Media Foundation & WebView2 QA + Release
 
 on:
   push:
-    branches:
-      - main
     tags:
       - "v*"
   workflow_dispatch:

@@ -572,7 +572,51 @@ fn spawn_selftest_runner(
             );
 
             if browser_connected {
-                // 2. Load 3D Courtyard preset + apply 180° Orbit cinema shot inside WebView2 Three.js
+                // 2a. Create a studio production & activate it in WebView2 so ProjectHubScreen transitions into live 3D ZionViewport
+                let create_body = json!({
+                    "name": "Windows Studio Selftest",
+                    "description": "WebView2 Direct3D11 + Media Foundation QA",
+                    "template": "film",
+                    "aspectRatio": "16:9"
+                });
+                let mut created_proj_id = String::new();
+                match ureq::post(&format!("{base}/api/projects/create"))
+                    .set("X-Zion-Token", &token)
+                    .timeout(Duration::from_secs(10))
+                    .send_json(create_body)
+                {
+                    Ok(r) => {
+                        let v: Value = r.into_json().unwrap_or_else(|_| json!({}));
+                        created_proj_id = v
+                            .get("project")
+                            .and_then(|p| p.get("id"))
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("")
+                            .to_string();
+                        record(
+                            !created_proj_id.is_empty(),
+                            "production_hub_create",
+                            format!("Created project '{created_proj_id}'"),
+                        );
+                    }
+                    Err(e) => record(false, "production_hub_create", format!("Create project failed: {e}")),
+                }
+
+                if !created_proj_id.is_empty() {
+                    let open_op = json!({
+                        "type": "set_active_project",
+                        "projectId": created_proj_id,
+                        "folderRelPath": "02_Scenes/Scene 01"
+                    });
+                    let _ = ureq::post(&format!("{base}/api/agent/op"))
+                        .set("X-Zion-Token", &token)
+                        .timeout(Duration::from_secs(15))
+                        .send_json(open_op);
+                    // Allow Three.js WebGL 2.0 Direct3D11 canvas inside ZionViewport to mount cleanly
+                    std::thread::sleep(Duration::from_millis(800));
+                }
+
+                // 2b. Load 3D Courtyard preset + apply cinema shot inside WebView2 Three.js
                 let op_body = json!({
                     "ops": [
                         { "type": "load_preset", "presetId": "courtyard", "aspectRatio": "16:9" },
@@ -606,7 +650,11 @@ fn spawn_selftest_runner(
                 {
                     Ok(r) => {
                         let v: Value = r.into_json().unwrap_or_else(|_| json!({}));
-                        let fp = v.get("filePath").and_then(|x| x.as_str()).unwrap_or("");
+                        let fp = v
+                            .get("imagePath")
+                            .or_else(|| v.get("filePath"))
+                            .and_then(|x| x.as_str())
+                            .unwrap_or("");
                         let sz = fs::metadata(fp).map(|m| m.len()).unwrap_or(0);
                         record(sz > 2048, "webgl_d3d11_snapshot", format!("file={fp} ({sz} bytes)"));
                     }

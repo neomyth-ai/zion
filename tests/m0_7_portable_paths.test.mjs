@@ -101,5 +101,11 @@ try {
   console.log('✅ M0.7 Portable Paths & MCP zion://guide tests PASSED!');
 } finally {
   mcp.kill();
-  fs.rmSync(tempAppSupport, { recursive: true, force: true });
+  if (mcp.exitCode === null) {
+    await new Promise((r) => {
+      mcp.once('exit', r);
+      setTimeout(r, 1200);
+    });
+  }
+  fs.rmSync(tempAppSupport, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
 }
