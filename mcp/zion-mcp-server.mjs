@@ -3111,7 +3111,10 @@ process.stdin.on('data', (chunk) => {
   }
 });
 
-process.stdin.on('end', () => {
+let stdinClosed = false;
+function handleStdinClosed() {
+  if (stdinClosed) return;
+  stdinClosed = true;
   const leftover = incomingBuffer.toString('utf8').trim();
   incomingBuffer = Buffer.alloc(0);
   if (leftover && leftover.startsWith('{')) {
@@ -3124,4 +3127,8 @@ process.stdin.on('end', () => {
   rpcExecutionChain.finally(() => {
     setTimeout(() => process.exit(0), 20);
   });
-});
+}
+
+process.stdin.on('end', handleStdinClosed);
+process.stdin.on('close', handleStdinClosed);
+process.stdin.on('error', handleStdinClosed);
