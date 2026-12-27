@@ -116,13 +116,6 @@ fn run_mcp_over_loopback_tcp(mut cmd: Command, node_bin: &Path) -> ! {
         .stdout(Stdio::null())
         .stderr(Stdio::inherit());
 
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-
     let mut child = cmd.spawn().unwrap_or_else(|e| {
         eprintln!(
             "zion --mcp error: Failed launching Node MCP runtime ({}): {e}",
@@ -131,15 +124,31 @@ fn run_mcp_over_loopback_tcp(mut cmd: Command, node_bin: &Path) -> ! {
         std::process::exit(1);
     });
 
-    let _ = listener.set_nonblocking(false);
-    let (stream, _) = match listener.accept() {
-        Ok(pair) => pair,
-        Err(e) => {
-            eprintln!("zion --mcp error: Loopback handshake failed: {e}");
-            let _ = child.kill();
-            std::process::exit(1);
+    let _ = listener.set_nonblocking(true);
+    let accept_deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let stream = loop {
+        match listener.accept() {
+            Ok((s, _)) => break s,
+            Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if let Ok(Some(status)) = child.try_wait() {
+                    eprintln!("zion --mcp error: Node MCP worker exited before handshake ({status})");
+                    std::process::exit(1);
+                }
+                if std::time::Instant::now() >= accept_deadline {
+                    eprintln!("zion --mcp error: Timed out waiting for Node MCP loopback handshake");
+                    let _ = child.kill();
+                    std::process::exit(1);
+                }
+                std::thread::sleep(Duration::from_millis(15));
+            }
+            Err(e) => {
+                eprintln!("zion --mcp error: Loopback accept failed: {e}");
+                let _ = child.kill();
+                std::process::exit(1);
+            }
         }
     };
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
 
