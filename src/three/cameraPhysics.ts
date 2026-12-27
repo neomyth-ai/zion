@@ -205,6 +205,142 @@ export class CinemaCameraController {
     );
   }
 
+  /**
+   * Direct 3D Truck & Pedestal (Move Camera Left/Right & Up/Down in camera screen plane).
+   * Used by Right-Drag, Middle-Drag, Shift+Left-Drag, or "Move" drag mode.
+   */
+  public addPanTruckDelta(
+    dxPx: number,
+    dyPx: number,
+    moveSpeed = 3.4
+  ): void {
+    this.idleSec = 0;
+    this.onWake?.();
+    const yawRad = THREE.MathUtils.degToRad(this.currentYaw);
+    const pitchRad = THREE.MathUtils.degToRad(this.currentPitch);
+
+    const rightX = Math.cos(yawRad);
+    const rightZ = -Math.sin(yawRad);
+
+    // Camera local up vector: (-sin(yaw)*(-sin(pitch)), cos(pitch), -cos(yaw)*(-sin(pitch)))
+    const upX = Math.sin(yawRad) * Math.sin(pitchRad);
+    const upY = Math.cos(pitchRad);
+    const upZ = Math.cos(yawRad) * Math.sin(pitchRad);
+
+    const scale = 0.0032 * Math.max(1.0, moveSpeed * 0.45);
+    const stepRight = -dxPx * scale;
+    const stepUp = dyPx * scale;
+
+    this.currentPos.x += rightX * stepRight + upX * stepUp;
+    this.currentPos.y = Math.max(0.14, this.currentPos.y + upY * stepUp);
+    this.currentPos.z += rightZ * stepRight + upZ * stepUp;
+    this.desired.position = [
+      this.currentPos.x,
+      this.currentPos.y,
+      this.currentPos.z,
+    ];
+  }
+
+  /**
+   * Direct 3D Dolly along camera sightline (Scroll Wheel / Two-Finger Trackpad Scroll).
+   */
+  public addDollyDelta(meters: number): void {
+    this.idleSec = 0;
+    this.onWake?.();
+    const yawRad = THREE.MathUtils.degToRad(this.currentYaw);
+    const pitchRad = THREE.MathUtils.degToRad(this.currentPitch);
+    const fwdX = -Math.sin(yawRad) * Math.cos(pitchRad);
+    const fwdY = Math.sin(pitchRad);
+    const fwdZ = -Math.cos(yawRad) * Math.cos(pitchRad);
+
+    this.currentPos.x += fwdX * meters;
+    this.currentPos.y = Math.max(0.14, this.currentPos.y + fwdY * meters);
+    this.currentPos.z += fwdZ * meters;
+    this.desired.position = [
+      this.currentPos.x,
+      this.currentPos.y,
+      this.currentPos.z,
+    ];
+  }
+
+  /**
+   * 3D Arc / Orbit around locked actor, nearest actor in front of lens, or a 3.2m look pivot.
+   * Used by Option/Alt+Drag or "Orbit" drag mode.
+   */
+  public addOrbitDelta(
+    dxPx: number,
+    dyPx: number,
+    actors: StageActorNode[],
+    sensitivity = 1.0
+  ): void {
+    this.idleSec = 0;
+    this.onWake?.();
+
+    const yawRad = THREE.MathUtils.degToRad(this.currentYaw);
+    const pitchRad = THREE.MathUtils.degToRad(this.currentPitch);
+    const fwd = new THREE.Vector3(
+      -Math.sin(yawRad) * Math.cos(pitchRad),
+      Math.sin(pitchRad),
+      -Math.cos(yawRad) * Math.cos(pitchRad)
+    );
+
+    let pivot: THREE.Vector3 | null = null;
+    if (this.desired.targetActorId) {
+      const locked = actors.find((a) => a.id === this.desired.targetActorId);
+      if (locked) pivot = getActorFocusPoint(locked);
+    }
+    if (!pivot && actors.length > 0) {
+      const nearest = this.findNearestActor(actors);
+      if (nearest) {
+        const fp = getActorFocusPoint(nearest);
+        const toFp = fp.clone().sub(this.currentPos);
+        const dist = toFp.length();
+        if (dist > 0.25 && dist < 24 && toFp.normalize().dot(fwd) > 0.35) {
+          pivot = fp;
+        }
+      }
+    }
+    if (!pivot) {
+      pivot = this.currentPos.clone().addScaledVector(fwd, 3.2);
+    }
+
+    const offset = this.currentPos.clone().sub(pivot);
+    const radius = Math.max(0.35, offset.length());
+    let theta = Math.atan2(offset.x, offset.z);
+    let phi = Math.asin(THREE.MathUtils.clamp(offset.y / radius, -0.98, 0.98));
+
+    const speed = 0.0062 * sensitivity;
+    theta -= dxPx * speed;
+    phi = THREE.MathUtils.clamp(phi + dyPx * speed, -1.35, 1.38);
+
+    const cosPhi = Math.cos(phi);
+    this.currentPos.set(
+      pivot.x + radius * cosPhi * Math.sin(theta),
+      Math.max(0.14, pivot.y + radius * Math.sin(phi)),
+      pivot.z + radius * cosPhi * Math.cos(theta)
+    );
+    this.desired.position = [
+      this.currentPos.x,
+      this.currentPos.y,
+      this.currentPos.z,
+    ];
+
+    const lookDiff = pivot.clone().sub(this.currentPos);
+    const horiz = Math.max(0.001, Math.hypot(lookDiff.x, lookDiff.z));
+    const newYaw = THREE.MathUtils.radToDeg(
+      Math.atan2(-lookDiff.x, -lookDiff.z)
+    );
+    const newPitch = THREE.MathUtils.clamp(
+      THREE.MathUtils.radToDeg(Math.atan2(lookDiff.y, horiz)),
+      -85,
+      85
+    );
+    this.currentYaw = newYaw;
+    this.desired.yaw = newYaw;
+    this.currentPitch = newPitch;
+    this.desired.pitch = newPitch;
+  }
+
   public adjustFocalLength(deltaMm: number): number {
     this.idleSec = 0;
     this.desired.focalLengthMm = THREE.MathUtils.clamp(

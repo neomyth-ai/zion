@@ -10,6 +10,10 @@ Zion Test.app/
 *.app
 *.app.zip
 *.dmg
+*.exe
+build/
+windows/target/
+windows/Cargo.lock
 exports
 exports/
 projects

@@ -13,8 +13,10 @@ import {
   Grid,
   ImagePlus,
   Layers,
+  Lightbulb,
   Lock,
   Maximize2,
+  Pin,
   Plus,
   RotateCcw,
   Sliders,
@@ -27,6 +29,8 @@ import {
   Video,
 } from 'lucide-react';
 import type {
+  ActorAimBone,
+  ActorProxyMode,
   ActorRenderMode,
   AspectRatio,
   CameraDynamicsConfig,
@@ -40,6 +44,7 @@ import type {
   PrimitiveKind,
   PropAttachment,
   RenderPassMode,
+  ShotGuidanceLevel,
   StabilizationMode,
   StageActorNode,
   StageAtmosphereConfig,
@@ -78,6 +83,9 @@ import { ProjectImageBuilder } from './components/ProjectImageBuilder';
 import { ProjectHubScreen } from './components/ProjectHubScreen';
 import { ProjectExplorerModal } from './components/ProjectExplorerModal';
 import { ActorMotionInspector } from './components/ActorMotionInspector';
+import { LightingStudioPanel } from './components/LightingStudioPanel';
+import { SceneShotStrip } from './components/SceneShotStrip';
+import { buildHonestCameraShotText } from './shared/promptWriter';
 import { computeMaxActorsMotionDurationSec } from './three/actorMotion';
 import { useAgentBridge } from './three/useAgentBridge';
 import {
@@ -88,6 +96,7 @@ import type {
   ProjectFolderNode,
   ProjectShelfCastAsset,
   ProjectShelfLocationAsset,
+  ProjectShotRevisionSummary,
   ProjectSummary,
   ProjectTakeItem,
   ProjectTemplateKind,
@@ -322,7 +331,28 @@ export const App: React.FC = () => {
     EMPTY_CAMERA_DYNAMICS
   );
   const [lightsList, setLightsList] = useState<StageLightNode[]>([]);
+  const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   const [atmosphere, setAtmosphere] = useState<StageAtmosphereConfig | null>(null);
+
+  // Organized AI-Shot <-> Human-Director Bi-Directional Editing state
+  const [editingShotName, setEditingShotName] = useState<string | null>(null);
+  const [editingShotMeta, setEditingShotMeta] = useState<{
+    guidance?: ShotGuidanceLevel;
+    actorProxy?: ActorProxyMode;
+    controlPack?: string;
+    generationPrompt?: string;
+    negativePrompt?: string;
+    referenceImages?: string[];
+  }>({});
+  const [savingShotBusy, setSavingShotBusy] = useState<boolean>(false);
+  const [shotRevisions, setShotRevisions] = useState<
+    ProjectShotRevisionSummary[]
+  >([]);
+  const [lastSavedSignature, setLastSavedSignature] = useState<string>('');
+  const [autoPinSelectedMark, setAutoPinSelectedMark] = useState<boolean>(true);
+  const [dragToolMode, setDragToolMode] = useState<'look' | 'move' | 'orbit'>(
+    'look'
+  );
 
   const [focalMm, setFocalMm] = useState<number>(initial.camera.focalLengthMm);
   const [targetActorId, setTargetActorId] = useState<string | null>(
@@ -341,7 +371,7 @@ export const App: React.FC = () => {
   const [showThirds, setShowThirds] = useState(true);
   const [showSafeZone, setShowSafeZone] = useState(false);
   const [showEyelines, setShowEyelines] = useState(true);
-  const [rightTab, setRightTab] = useState<'cast' | 'stage' | 'project'>('cast');
+  const [rightTab, setRightTab] = useState<'cast' | 'lights' | 'stage' | 'project'>('cast');
 
   const [ghostImageUrl, setGhostImageUrl] = useState<string | null>(null);
   const [ghostOpacity, setGhostOpacity] = useState<number>(0.34);
@@ -708,42 +738,187 @@ export const App: React.FC = () => {
     null
   );
 
+  const currentSceneSignature = useMemo(
+    () =>
+      JSON.stringify({
+        aspectRatio,
+        lighting,
+        lightsList,
+        atmosphere,
+        propsList,
+        actorsList,
+        rig: rig.mode,
+        keyframes,
+        dynamics,
+        gen: editingShotMeta.generationPrompt || '',
+      }),
+    [
+      actorsList,
+      aspectRatio,
+      atmosphere,
+      dynamics,
+      editingShotMeta.generationPrompt,
+      keyframes,
+      lighting,
+      lightsList,
+      propsList,
+      rig.mode,
+    ]
+  );
+
+  const hasUnsavedShotEdits = Boolean(
+    editingShotName &&
+      lastSavedSignature &&
+      currentSceneSignature !== lastSavedSignature
+  );
+
+  const applyLoadedSceneObject = useCallback(
+    (sidecar: SavedShotSceneSidecar, shotLabel?: string) => {
+      setIsPlaying(false);
+      if (sidecar.activePresetId) {
+        setActivePresetId(sidecar.activePresetId);
+      } else {
+        setActivePresetId('custom_project');
+      }
+      setPhotoStage(sidecar.photoStage ?? null);
+      if (Array.isArray(sidecar.props)) setPropsList(sidecar.props);
+      if (Array.isArray(sidecar.actors)) setActorsList(sidecar.actors);
+      if (sidecar.aspectRatio) setAspectRatio(sidecar.aspectRatio);
+      if (sidecar.lighting) setLighting(sidecar.lighting);
+      const loadedLights = Array.isArray(sidecar.lights) ? sidecar.lights : [];
+      setLightsList(loadedLights);
+      setSelectedLightId(loadedLights[0]?.id ?? null);
+      setAtmosphere(sidecar.atmosphere ?? null);
+      setCrowdVariance(sidecar.crowdVariance ?? null);
+      if (sidecar.rig) {
+        setRig((prev) => ({ ...prev, ...sidecar.rig }));
+      }
+      if (sidecar.dynamics) setDynamics(sidecar.dynamics);
+      setActiveShotId(sidecar.activeShotId ?? null);
+      if (sidecar.exportFps === 24 || sidecar.exportFps === 30) {
+        setExportFps(sidecar.exportFps);
+      }
+      if (
+        sidecar.exportResolution === '720p' ||
+        sidecar.exportResolution === '1080p'
+      ) {
+        setExportResolution(sidecar.exportResolution);
+      }
+
+      if (Array.isArray(sidecar.keyframes)) {
+        setKeyframes(sidecar.keyframes);
+        const k0 = sidecar.keyframes[0] ?? null;
+        setSelectedKeyframeId(k0?.id ?? null);
+        if (k0) {
+          setFocalMm(Math.round(k0.focalLengthMm));
+          setTargetActorId(k0.targetActorId);
+          viewportRef.current?.snapCameraToKeyframe(k0);
+        }
+      }
+
+      const resolvedShotName =
+        shotLabel || sidecar.shotName || 'SH01';
+      setEditingShotName(resolvedShotName);
+      setShotNameInput(resolvedShotName);
+      setEditingShotMeta({
+        guidance: sidecar.guidance,
+        actorProxy: sidecar.actorProxy,
+        controlPack: sidecar.controlPack
+          ? String(sidecar.controlPack)
+          : undefined,
+        generationPrompt: sidecar.generationPrompt,
+        negativePrompt: sidecar.negativePrompt,
+        referenceImages: sidecar.referenceImages,
+      });
+      setShotRevisions([]);
+      setCurrentTimeSec(0);
+      viewportRef.current?.seekTimeline(0);
+      setTimelineActive(false);
+
+      // Record clean baseline signature on next microtask after React state commits
+      setTimeout(() => {
+        setLastSavedSignature(
+          JSON.stringify({
+            aspectRatio: sidecar.aspectRatio ?? '16:9',
+            lighting: sidecar.lighting ?? 'golden',
+            lightsList: loadedLights,
+            atmosphere: sidecar.atmosphere ?? null,
+            propsList: Array.isArray(sidecar.props) ? sidecar.props : [],
+            actorsList: Array.isArray(sidecar.actors) ? sidecar.actors : [],
+            rig: sidecar.rig?.mode ?? 'gimbal',
+            keyframes: Array.isArray(sidecar.keyframes)
+              ? sidecar.keyframes
+              : [],
+            dynamics: sidecar.dynamics ?? EMPTY_CAMERA_DYNAMICS,
+            gen: sidecar.generationPrompt || '',
+          })
+        );
+      }, 0);
+    },
+    []
+  );
+
   const handleLoadTakeSceneInto3D = useCallback(
     async (take: ProjectTakeItem) => {
-      if (!activeProject || !take.sceneRelPath) return;
+      if (!activeProject || !take.sceneRelPath) {
+        setLastExportStatus(
+          `Legacy take "${take.displayName}" has no 3D scene file attached.`
+        );
+        return;
+      }
+      const extractParam = /zion_clip\.json$|happywan_clip\.json$/i.test(
+        take.sceneRelPath
+      )
+        ? '&extractScene=1'
+        : '';
       const resp = await fetch(
         `/api/projects/media?projectId=${encodeURIComponent(
           activeProject.id
-        )}&relPath=${encodeURIComponent(take.sceneRelPath)}`
+        )}&relPath=${encodeURIComponent(take.sceneRelPath)}${extractParam}`
       );
       if (!resp.ok) return;
       const rawJson = await resp.json();
       const mig = migrateZionDocument<SavedShotSceneSidecar>(rawJson, 'scene');
       const sidecar = mig.data;
       setSceneReadOnlyNotice(mig.readOnly ? mig.readOnlyReason : null);
-      if (mig.readOnly && mig.readOnlyReason) {
-        setLastExportStatus(`READ-ONLY: ${mig.readOnlyReason}`);
+      if (take.folderRelPath !== activeFolderRelPath && !take.folderRelPath.toUpperCase().includes('NOT GOOD')) {
+        setActiveFolderRelPath(take.folderRelPath);
       }
-      setIsPlaying(false);
-      if (Array.isArray(sidecar.props)) setPropsList(sidecar.props);
-      if (Array.isArray(sidecar.actors)) setActorsList(sidecar.actors);
-      if (Array.isArray(sidecar.keyframes)) {
-        setKeyframes(sidecar.keyframes);
-        setSelectedKeyframeId(sidecar.keyframes[0]?.id ?? null);
-      }
-      if (sidecar.aspectRatio) setAspectRatio(sidecar.aspectRatio);
-      if (sidecar.lighting) setLighting(sidecar.lighting);
-      setLightsList(Array.isArray(sidecar.lights) ? sidecar.lights : []);
-      setAtmosphere(sidecar.atmosphere ?? null);
-      setCrowdVariance(sidecar.crowdVariance ?? null);
-      if (sidecar.dynamics) setDynamics(sidecar.dynamics);
-      setActiveShotId(sidecar.activeShotId ?? null);
-      setShotNameInput(`${take.displayName}_v2`);
-      setCurrentTimeSec(0);
-      viewportRef.current?.seekTimeline(0);
-      setTimelineActive(true);
+      const cleanName = take.shotName || take.displayName;
+      applyLoadedSceneObject(sidecar, cleanName);
+      setLastExportStatus(
+        mig.readOnly && mig.readOnlyReason
+          ? `READ-ONLY: ${mig.readOnlyReason}`
+          : `Editing "${cleanName}" (v${sidecar.revision ?? take.revision ?? 1}) — adjust camera, lens, DoF, or lights & click Save!`
+      );
     },
-    [activeProject]
+    [activeFolderRelPath, activeProject, applyLoadedSceneObject]
+  );
+
+  const handleTidyFolder = useCallback(
+    async (folderRelPath: string) => {
+      if (!activeProject) return;
+      const resp = await fetch('/api/projects/tidy-bin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          projectId: activeProject.id,
+          folderRelPath,
+        }),
+      });
+      const data = await resp.json();
+      if (!resp.ok || !data.ok) {
+        throw new Error(data.error || 'Failed to organize folder');
+      }
+      setActiveProject(data.project);
+      setProjectTree(data.rootTree);
+      setProjectTakes(data.takes);
+      void refreshProjectsList();
+      setLastExportStatus(
+        `Organized ${data.organizedShots?.length ?? 0} shot(s) into clean Shot Package folders!`
+      );
+    },
+    [activeProject, refreshProjectsList]
   );
 
   const handleRevealInFinder = useCallback(
@@ -764,34 +939,84 @@ export const App: React.FC = () => {
       : activeProject.rootAbsPath;
   }, [activeFolderRelPath, activeProject]);
 
+  const buildCurrentShotScenePayload = useCallback(
+    (
+      usedShotName: string,
+      authorRole: 'human' | 'agent' = 'human'
+    ): SavedShotSceneSidecar => ({
+      schemaVersion: CURRENT_SCHEMA_VERSION,
+      version: CURRENT_SCHEMA_VERSION,
+      name: activeProject?.name ?? activePresetId,
+      shotName: usedShotName,
+      activeShotId,
+      activePresetId,
+      savedAt: new Date().toISOString(),
+      aspectRatio,
+      lighting,
+      photoStage,
+      props: propsList,
+      actors: actorsList,
+      crowdVariance: crowdVariance ?? undefined,
+      lights: lightsList,
+      atmosphere: atmosphere ?? undefined,
+      rig,
+      keyframes,
+      dynamics,
+      guidance: editingShotMeta.guidance,
+      actorProxy: editingShotMeta.actorProxy,
+      controlPack: editingShotMeta.controlPack,
+      generationPrompt: editingShotMeta.generationPrompt,
+      negativePrompt: editingShotMeta.negativePrompt,
+      referenceImages: editingShotMeta.referenceImages,
+      exportFps,
+      exportResolution,
+      lastEditedBy: authorRole,
+    }),
+    [
+      activePresetId,
+      activeProject,
+      activeShotId,
+      actorsList,
+      aspectRatio,
+      atmosphere,
+      crowdVariance,
+      dynamics,
+      editingShotMeta,
+      exportFps,
+      exportResolution,
+      keyframes,
+      lighting,
+      lightsList,
+      photoStage,
+      propsList,
+      rig,
+    ]
+  );
+
   const saveSceneSidecarForMp4 = useCallback(
-    async (mp4AbsPath: string | null, usedShotName: string) => {
+    async (
+      mp4AbsPath: string | null,
+      usedShotName: string,
+      authorRole: 'human' | 'agent' = 'agent'
+    ) => {
       if (!mp4AbsPath) return;
       if (sceneReadOnlyNotice) {
-        setLastExportStatus(`Skipped overwriting read-only scene: ${sceneReadOnlyNotice}`);
+        setLastExportStatus(
+          `Skipped overwriting read-only scene: ${sceneReadOnlyNotice}`
+        );
         return;
       }
-      const sidecar: SavedShotSceneSidecar = {
-        schemaVersion: CURRENT_SCHEMA_VERSION,
-        version: CURRENT_SCHEMA_VERSION,
-        name: activeProject?.name ?? activePresetId,
-        shotName: usedShotName,
-        activeShotId,
-        savedAt: new Date().toISOString(),
-        aspectRatio,
-        lighting,
-        props: propsList,
-        actors: actorsList,
-        crowdVariance: crowdVariance ?? undefined,
-        lights: lightsList,
-        atmosphere: atmosphere ?? undefined,
-        keyframes,
-        dynamics,
-      };
+      const sidecar = buildCurrentShotScenePayload(usedShotName, authorRole);
       await fetch('/api/projects/save-sidecar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mp4AbsPath, sceneData: sidecar }),
+        body: JSON.stringify({
+          mp4AbsPath,
+          shotName: usedShotName,
+          promptText: cameraPromptText,
+          author: authorRole,
+          sceneData: sidecar,
+        }),
       }).catch(() => {
         // optional sidecar
       });
@@ -802,20 +1027,153 @@ export const App: React.FC = () => {
       }
     },
     [
-      activePresetId,
       activeProject,
-      activeShotId,
-      actorsList,
-      crowdVariance,
-      aspectRatio,
-      atmosphere,
-      dynamics,
-      keyframes,
-      lighting,
-      lightsList,
-      propsList,
+      buildCurrentShotScenePayload,
+      cameraPromptText,
       refreshActiveProjectTree,
       refreshProjectsList,
+      sceneReadOnlyNotice,
+    ]
+  );
+
+  const handleSaveShot3DEdit = useCallback(
+    async (overrideName?: string) => {
+      if (!activeProject || savingShotBusy) {
+        if (!activeProject) handleSaveProjectJson();
+        return;
+      }
+      if (sceneReadOnlyNotice) {
+        setLastExportStatus(`Cannot overwrite read-only scene: ${sceneReadOnlyNotice}`);
+        return;
+      }
+      const targetName = (
+        overrideName ||
+        editingShotName ||
+        shotNameInput ||
+        'SH01'
+      ).trim();
+      setSavingShotBusy(true);
+      try {
+        const { spans, totalDurationSec: dur } = computeTimelineSpans(keyframes);
+        const honestShotText = buildHonestCameraShotText({
+          keyframes,
+          spans,
+          totalDurationSec: dur,
+          actors: actorsList,
+          rig,
+          aspectRatio,
+          dynamics,
+        });
+        const sidecar = buildCurrentShotScenePayload(targetName, 'human');
+        const resp = await fetch('/api/projects/save-shot', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            projectId: activeProject.id,
+            folderRelPath: activeFolderRelPath,
+            shotName: targetName,
+            author: 'human',
+            shotText: honestShotText,
+            sceneData: sidecar,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.error || 'Failed to save shot');
+        }
+        setActiveProject(data.project);
+        setProjectTree(data.rootTree);
+        setProjectTakes(data.takes);
+        setEditingShotName(data.shotName);
+        setShotNameInput(data.shotName);
+        setLastSavedSignature(currentSceneSignature);
+        setLastExportStatus(
+          `Saved "${data.shotName}" (v${data.revision} · Director Edit) — 3D scene & prompt updated cleanly!`
+        );
+      } catch (err) {
+        setLastExportStatus(
+          `Save shot error: ${err instanceof Error ? err.message : String(err)}`
+        );
+      } finally {
+        setSavingShotBusy(false);
+      }
+    },
+    [
+      activeFolderRelPath,
+      activeProject,
+      actorsList,
+      aspectRatio,
+      buildCurrentShotScenePayload,
+      currentSceneSignature,
+      dynamics,
+      editingShotName,
+      keyframes,
+      rig,
+      savingShotBusy,
+      sceneReadOnlyNotice,
+      shotNameInput,
+    ]
+  );
+
+  const handleLoadShotRevisions = useCallback(async () => {
+    if (!activeProject || !editingShotName) return;
+    try {
+      const q = new URLSearchParams({
+        projectId: activeProject.id,
+        folderRelPath: activeFolderRelPath,
+        shotName: editingShotName,
+      });
+      const resp = await fetch(`/api/projects/shot-revisions?${q.toString()}`);
+      const data = await resp.json();
+      if (resp.ok && data.ok && Array.isArray(data.revisions)) {
+        setShotRevisions(data.revisions);
+      }
+    } catch {
+      // non-fatal
+    }
+  }, [activeFolderRelPath, activeProject, editingShotName]);
+
+  const handleRestoreShotRevision = useCallback(
+    async (revisionId: string) => {
+      if (!activeProject || !editingShotName) return;
+      setSavingShotBusy(true);
+      try {
+        const resp = await fetch('/api/projects/restore-shot-revision', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            projectId: activeProject.id,
+            folderRelPath: activeFolderRelPath,
+            shotName: editingShotName,
+            revisionId,
+          }),
+        });
+        const data = await resp.json();
+        if (!resp.ok || !data.ok) {
+          throw new Error(data.error || 'Failed to restore revision');
+        }
+        setActiveProject(data.project);
+        setProjectTree(data.rootTree);
+        setProjectTakes(data.takes);
+        if (data.scene) {
+          applyLoadedSceneObject(data.scene, data.shotName);
+        }
+        setLastExportStatus(
+          `Restored "${editingShotName}" from ${revisionId} (saved as v${data.revision})`
+        );
+      } catch (err) {
+        setLastExportStatus(
+          `Restore error: ${err instanceof Error ? err.message : String(err)}`
+        );
+      } finally {
+        setSavingShotBusy(false);
+      }
+    },
+    [
+      activeFolderRelPath,
+      activeProject,
+      applyLoadedSceneObject,
+      editingShotName,
     ]
   );
 
@@ -1292,13 +1650,129 @@ export const App: React.FC = () => {
   // ==========================================================================
   // CAMERA, TIMELINE & STAGE CONTROLS
   // ==========================================================================
+  const selectedKeyframe = useMemo(
+    () => keyframes.find((k) => k.id === selectedKeyframeId) ?? null,
+    [keyframes, selectedKeyframeId]
+  );
+
+  // Auto-Pin Selected Mark: while parked on a selected keyframe (not playing & not scrubbing timeline),
+  // live WASD / drag / Dutch roll / lens reframing automatically updates that keyframe so pressing Play never snaps back!
+  useEffect(() => {
+    if (
+      !autoPinSelectedMark ||
+      !selectedKeyframeId ||
+      isPlaying ||
+      timelineActive ||
+      viewMode !== 'shot'
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const vp = viewportRef.current;
+      if (!vp) return;
+      setKeyframes((prev) =>
+        prev.map((k) => {
+          if (k.id !== selectedKeyframeId) return k;
+          const snapped = vp.captureCurrentKeyframe(
+            k.label,
+            k.staySec,
+            k.travelSec,
+            k.ease
+          );
+          const samePose =
+            Math.hypot(
+              snapped.position[0] - k.position[0],
+              snapped.position[1] - k.position[1],
+              snapped.position[2] - k.position[2]
+            ) < 0.002 &&
+            Math.abs(snapped.yaw - k.yaw) < 0.05 &&
+            Math.abs(snapped.pitch - k.pitch) < 0.05 &&
+            Math.abs(snapped.roll - k.roll) < 0.05 &&
+            Math.abs(snapped.focalLengthMm - k.focalLengthMm) < 0.1 &&
+            snapped.targetActorId === k.targetActorId;
+          if (samePose) return k;
+          return {
+            ...k,
+            position: snapped.position,
+            yaw: snapped.yaw,
+            pitch: snapped.pitch,
+            roll: snapped.roll,
+            focalLengthMm: snapped.focalLengthMm,
+            targetActorId: snapped.targetActorId,
+            aimWorldPoint: null,
+            framingOffsetYaw: snapped.framingOffsetYaw,
+            framingOffsetPitch: snapped.framingOffsetPitch,
+          };
+        })
+      );
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [
+    autoPinSelectedMark,
+    isPlaying,
+    selectedKeyframeId,
+    telemetry.focalLengthMm,
+    telemetry.pitch,
+    telemetry.position,
+    telemetry.roll,
+    telemetry.yaw,
+    timelineActive,
+    viewMode,
+  ]);
+
   const handleSetFocal = useCallback(
     (mm: number) => {
       breakTimelineToManualFly();
       setFocalMm(mm);
       controllerRef.current?.setFocalLength(mm);
+      if (autoPinSelectedMark && selectedKeyframeId) {
+        setKeyframes((prev) =>
+          prev.map((k) =>
+            k.id === selectedKeyframeId ? { ...k, focalLengthMm: mm } : k
+          )
+        );
+      }
     },
-    [breakTimelineToManualFly]
+    [autoPinSelectedMark, breakTimelineToManualFly, selectedKeyframeId]
+  );
+
+  const handleApplyFocalToAllMarks = useCallback(
+    (mm: number) => {
+      setFocalMm(mm);
+      controllerRef.current?.setFocalLength(mm);
+      setKeyframes((prev) => prev.map((k) => ({ ...k, focalLengthMm: mm })));
+      setLastExportStatus(`Applied ${mm}mm prime across all ${keyframes.length} camera marks`);
+    },
+    [keyframes.length]
+  );
+
+  const handleSetDutchRoll = useCallback(
+    (rollDeg: number) => {
+      breakTimelineToManualFly();
+      const ctrl = controllerRef.current;
+      if (ctrl) {
+        ctrl.snapTo({
+          position: [
+            ctrl.currentPos.x,
+            ctrl.currentPos.y,
+            ctrl.currentPos.z,
+          ],
+          yaw: ctrl.currentYaw,
+          pitch: ctrl.currentPitch,
+          roll: rollDeg,
+          focalLengthMm: ctrl.currentFocalMm,
+          targetActorId: ctrl.desired.targetActorId,
+        });
+      }
+      if (selectedKeyframeId) {
+        setKeyframes((prev) =>
+          prev.map((k) =>
+            k.id === selectedKeyframeId ? { ...k, roll: rollDeg } : k
+          )
+        );
+      }
+    },
+    [breakTimelineToManualFly, selectedKeyframeId]
   );
 
   const handleSetTargetLock = useCallback(
@@ -1306,8 +1780,15 @@ export const App: React.FC = () => {
       breakTimelineToManualFly();
       setTargetActorId(actorId);
       controllerRef.current?.setTargetActor(actorId);
+      if (autoPinSelectedMark && selectedKeyframeId) {
+        setKeyframes((prev) =>
+          prev.map((k) =>
+            k.id === selectedKeyframeId ? { ...k, targetActorId: actorId } : k
+          )
+        );
+      }
     },
-    [breakTimelineToManualFly]
+    [autoPinSelectedMark, breakTimelineToManualFly, selectedKeyframeId]
   );
 
   const handleToggleTargetLock = useCallback(() => {
@@ -1374,7 +1855,22 @@ export const App: React.FC = () => {
         existing.ease
       );
       setKeyframes((prev) =>
-        prev.map((k) => (k.id === id ? { ...snapped, id: existing.id } : k))
+        prev.map((k) =>
+          k.id === id
+            ? {
+                ...k,
+                position: snapped.position,
+                yaw: snapped.yaw,
+                pitch: snapped.pitch,
+                roll: snapped.roll,
+                focalLengthMm: snapped.focalLengthMm,
+                targetActorId: snapped.targetActorId,
+                aimWorldPoint: null,
+                framingOffsetYaw: snapped.framingOffsetYaw,
+                framingOffsetPitch: snapped.framingOffsetPitch,
+              }
+            : k
+        )
       );
       setTimelineActive(false);
     },
@@ -1495,13 +1991,18 @@ export const App: React.FC = () => {
           onProgress: (pct) => setExportProgress(pct),
         });
 
-        await saveSceneSidecarForMp4(result.absMp4Path, cleanShotName);
+        await saveSceneSidecarForMp4(result.absMp4Path, cleanShotName, 'human');
+        if (activeProject) {
+          setEditingShotName(cleanShotName);
+          setShotNameInput(cleanShotName);
+          setLastSavedSignature(currentSceneSignature);
+        }
 
         const destLabel = activeProject
-          ? `${activeProject.name}/${activeFolderRelPath || 'Root'}`
+          ? `${activeProject.name}/${activeFolderRelPath || 'Root'}/${cleanShotName}`
           : 'exports';
         setLastExportStatus(
-          `Saved to ${destLabel} (${result.totalFrames}f @ ${exportFps}fps)`
+          `Saved organized shot to ${destLabel} (${result.totalFrames}f @ ${exportFps}fps)`
         );
       } catch (err) {
         setLastExportStatus(
@@ -1536,12 +2037,36 @@ export const App: React.FC = () => {
       setLastExportStatus(null);
       try {
         const cleanShotName =
-          shotNameInput.trim() || `zion_${activePresetId}`;
+          (editingShotName || shotNameInput).trim() || `zion_${activePresetId}`;
+        const { spans, totalDurationSec: dur } = computeTimelineSpans(keyframes);
+        const honestShotText = buildHonestCameraShotText({
+          keyframes,
+          spans,
+          totalDurationSec: dur,
+          actors: actorsList,
+          rig,
+          aspectRatio,
+          dynamics,
+        });
+        const scenePayload = buildCurrentShotScenePayload(
+          cleanShotName,
+          'human'
+        );
+
         if (mode === 'camera_space_capsule' || mode === 'camera_space_none') {
           const proxy = mode === 'camera_space_none' ? 'none' : 'capsule';
+          const guidance: ShotGuidanceLevel =
+            proxy === 'none' ? 'camera' : 'blocking';
+          const passesToRender: RenderPassMode[] =
+            guidance === 'blocking' ? ['depth', 'lineart'] : ['depth'];
+          const passProxyMap: Partial<Record<RenderPassMode, ActorProxyMode>> =
+            guidance === 'blocking'
+              ? { depth: 'capsule', lineart: 'none' }
+              : { depth: 'none' };
+
           const res = await viewportRef.current.exportControlPack({
             fps: exportFps,
-            passes: ['depth'],
+            passes: passesToRender,
             resolution: exportResolution,
             shotName: cleanShotName,
             promptText: cameraPromptText,
@@ -1549,6 +2074,7 @@ export const App: React.FC = () => {
             exportFirstLastFrames: false,
             exportCameraJson: true,
             actorProxy: proxy,
+            passActorProxy: passProxyMap,
           });
           await fetch('/api/agent/package-happywan-clip', {
             method: 'POST',
@@ -1557,15 +2083,29 @@ export const App: React.FC = () => {
               shotName: cleanShotName,
               outputDir: activeOutputDirAbs ?? undefined,
               packMode: 'camera_space',
-              controlPack: 'camera_space',
+              controlPack: editingShotMeta.controlPack || 'camera_space',
+              guidance,
               actorProxy: proxy,
+              author: 'human',
+              sceneData: { ...scenePayload, guidance, actorProxy: proxy },
               videos: res.videos,
               cameraJsonPath: res.cameraJsonPath,
+              shotText: honestShotText,
               promptText: cameraPromptText,
+              generationPrompt: editingShotMeta.generationPrompt,
+              negativePrompt: editingShotMeta.negativePrompt,
+              referenceImages: editingShotMeta.referenceImages,
             }),
           });
+          if (activeProject) {
+            await refreshActiveProjectTree(activeProject.id);
+            void refreshProjectsList();
+            setEditingShotName(cleanShotName);
+            setShotNameInput(cleanShotName);
+            setLastSavedSignature(currentSceneSignature);
+          }
           setLastExportStatus(
-            `Camera & Space Pack exported (Depth [${proxy}] + CameraJSON + zion_clip.json · ${res.totalFrames}f)`
+            `Updated "${cleanShotName}" (${guidance.toUpperCase()} Pack · ${res.totalFrames}f @ ${exportFps}fps)`
           );
         } else {
           const res = await viewportRef.current.exportControlPack({
@@ -1578,9 +2118,43 @@ export const App: React.FC = () => {
             exportFirstLastFrames: true,
             exportCameraJson: true,
           });
-          await saveSceneSidecarForMp4(res.videos.clay ?? null, cleanShotName);
+          await fetch('/api/agent/package-happywan-clip', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              shotName: cleanShotName,
+              outputDir: activeOutputDirAbs ?? undefined,
+              packMode: 'happywan_clip_bundle',
+              controlPack:
+                editingShotMeta.controlPack || 'happywan_clip_bundle',
+              guidance: 'full',
+              actorProxy: 'full',
+              author: 'human',
+              sceneData: {
+                ...scenePayload,
+                guidance: 'full',
+                actorProxy: 'full',
+              },
+              videos: res.videos,
+              firstFramePngPath: res.firstFramePngPath,
+              lastFramePngPath: res.lastFramePngPath,
+              cameraJsonPath: res.cameraJsonPath,
+              shotText: honestShotText,
+              promptText: cameraPromptText,
+              generationPrompt: editingShotMeta.generationPrompt,
+              negativePrompt: editingShotMeta.negativePrompt,
+              referenceImages: editingShotMeta.referenceImages,
+            }),
+          });
+          if (activeProject) {
+            await refreshActiveProjectTree(activeProject.id);
+            void refreshProjectsList();
+            setEditingShotName(cleanShotName);
+            setShotNameInput(cleanShotName);
+            setLastSavedSignature(currentSceneSignature);
+          }
           setLastExportStatus(
-            `AI Control Pack exported (Clay+Depth+OpenPose+LineArt+PNGs+CameraJSON · ${res.totalFrames}f)`
+            `Updated "${cleanShotName}" (Full 4-Pass Control Pack · ${res.totalFrames}f @ ${exportFps}fps)`
           );
         }
       } catch (err) {
@@ -1594,13 +2168,132 @@ export const App: React.FC = () => {
     [
       activeOutputDirAbs,
       activePresetId,
+      activeProject,
+      actorsList,
+      aspectRatio,
+      buildCurrentShotScenePayload,
       cameraPromptText,
+      currentSceneSignature,
+      dynamics,
+      editingShotMeta,
+      editingShotName,
       exportBusy,
       exportFps,
       exportResolution,
-      saveSceneSidecarForMp4,
+      keyframes,
+      refreshActiveProjectTree,
+      refreshProjectsList,
+      rig,
       shotNameInput,
     ]
+  );
+
+  const handleUpdateAndRerenderActiveShot = useCallback(async () => {
+    const g = editingShotMeta.guidance;
+    if (g === 'camera') {
+      await handleExportControlPack('camera_space_none');
+    } else if (g === 'full') {
+      await handleExportControlPack('full_pack');
+    } else if (g === 'blocking' || editingShotMeta.controlPack) {
+      await handleExportControlPack('camera_space_capsule');
+    } else {
+      await handleExportMp4(renderPass);
+    }
+  }, [
+    editingShotMeta.controlPack,
+    editingShotMeta.guidance,
+    handleExportControlPack,
+    handleExportMp4,
+    renderPass,
+  ]);
+
+  // Global Cmd+S / Ctrl+S shortcut to save 3D shot edits cleanly
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        void handleSaveShot3DEdit();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleSaveShot3DEdit]);
+
+  // 3D Lights CRUD handlers for LightingStudioPanel
+  const handleAddLight = useCallback(
+    (kind: 'point' | 'spot' | 'directional') => {
+      const idx = lightsList.length + 1;
+      const camPos = telemetry.position;
+      const targetAct =
+        (selectedNode?.type === 'actor'
+          ? actorsList.find((a) => a.id === selectedNode.id)
+          : null) ??
+        actorsList[0] ??
+        null;
+      const newLight: StageLightNode = {
+        id: `light-${Date.now()}`,
+        name:
+          kind === 'spot'
+            ? `Key Spot ${idx}`
+            : kind === 'directional'
+            ? `Rim Sun ${idx}`
+            : `Practical Point ${idx}`,
+        kind,
+        position:
+          kind === 'directional'
+            ? [camPos[0] + 3.5, Math.max(4.5, camPos[1] + 2.5), camPos[2] + 2.0]
+            : [
+                Math.round(camPos[0] * 10) / 10,
+                Math.round(Math.max(1.8, camPos[1] + 0.6) * 10) / 10,
+                Math.round(camPos[2] * 10) / 10,
+              ],
+        targetActorId: kind !== 'point' ? targetAct?.id ?? null : null,
+        targetPosition: targetAct
+          ? [
+              targetAct.position[0],
+              targetAct.position[1] + (targetAct.heightMeters ?? 1.8) * 0.75,
+              targetAct.position[2],
+            ]
+          : [0, 1.4, 0],
+        color: kind === 'directional' ? '#6ea8ff' : '#ff9e44',
+        intensity: kind === 'directional' ? 3.2 : kind === 'spot' ? 22 : 14,
+        distance: 38,
+        angleDeg: 34,
+        penumbra: 0.45,
+        castShadow: kind !== 'point',
+        flicker: 0,
+        visible: true,
+      };
+      setLightsList((prev) => [...prev, newLight]);
+      setSelectedLightId(newLight.id);
+      setRightTab('lights');
+    },
+    [actorsList, lightsList.length, selectedNode, telemetry.position]
+  );
+
+  const handleUpdateLight = useCallback(
+    (id: string, patch: Partial<StageLightNode>) => {
+      setLightsList((prev) =>
+        prev.map((l) => (l.id === id ? { ...l, ...patch } : l))
+      );
+    },
+    []
+  );
+
+  const handleDeleteLight = useCallback((id: string) => {
+    setLightsList((prev) => prev.filter((l) => l.id !== id));
+    setSelectedLightId((prev) => (prev === id ? null : prev));
+  }, []);
+
+  const handleUpdateAtmosphere = useCallback(
+    (patch: Partial<StageAtmosphereConfig> | null) => {
+      if (patch === null) {
+        setAtmosphere(null);
+        return;
+      }
+      setAtmosphere((prev) => ({ ...(prev || {}), ...patch }));
+    },
+    []
   );
 
   const applyQuickShot = useCallback(
@@ -1800,7 +2493,20 @@ export const App: React.FC = () => {
     activeFolderRelPath,
     activeOutputDirAbs,
     onAgentOpenProject: handleAgentOpenProject,
-    onAgentExportComplete: saveSceneSidecarForMp4,
+    onAgentExportComplete: (mp4Abs, sName) =>
+      saveSceneSidecarForMp4(mp4Abs, sName, 'agent'),
+    onAgentRefreshProjectTree: () => {
+      if (activeProject) {
+        void refreshActiveProjectTree(activeProject.id);
+        void refreshProjectsList();
+      }
+    },
+    onAgentLoadSavedScene: (sc) => {
+      const sName =
+        typeof sc.shotName === 'string' && sc.shotName ? sc.shotName : 'SH01';
+      setEditingShotName(sName);
+      setShotNameInput(sName);
+    },
     onAgentRefreshShelf: refreshProjectShelf,
     onAgentEnterStudio: () => setShowProjectHub(false),
     viewportRef,
@@ -1837,11 +2543,34 @@ export const App: React.FC = () => {
       : 'Root'
     : null;
 
-  const activeFolderTakesCount = useMemo(() => {
-    if (!activeProject) return 0;
-    return projectTakes.filter((t) => t.folderRelPath === activeFolderRelPath)
-      .length;
+  const activeBinShots = useMemo(() => {
+    if (!activeProject) return [];
+    return projectTakes
+      .filter(
+        (t) =>
+          t.folderRelPath === activeFolderRelPath &&
+          t.status !== 'not_good' &&
+          !/_ANIMATIC$/i.test(t.baseName)
+      )
+      .sort((a, b) =>
+        a.displayName.localeCompare(b.displayName, undefined, { numeric: true })
+      );
   }, [activeFolderRelPath, activeProject, projectTakes]);
+
+  const handleStartNewShotInBin = useCallback(() => {
+    const nextNum = String(activeBinShots.length + 1).padStart(2, '0');
+    const leaf = (activeFolderRelPath.split('/').pop() || 'SC01').replace(
+      /\s+/g,
+      ''
+    );
+    const freshName = `${leaf}_SH${nextNum}`;
+    setEditingShotName(null);
+    setEditingShotMeta({});
+    setShotRevisions([]);
+    setShotNameInput(freshName);
+    setLastSavedSignature('');
+    setLastExportStatus(`Ready to block new shot "${freshName}"`);
+  }, [activeBinShots.length, activeFolderRelPath]);
 
   return (
     <div className="zion-shell">
@@ -1890,6 +2619,7 @@ export const App: React.FC = () => {
           onCreateSubfolder={handleCreateSubfolder}
           onRenameFolder={handleRenameFolder}
           onTakeAction={handleTakeAction}
+          onTidyFolder={handleTidyFolder}
           onLoadTakeSceneInto3D={handleLoadTakeSceneInto3D}
           onRevealInFinder={(rel) =>
             void handleRevealInFinder(activeProject.id, rel)
@@ -1933,7 +2663,7 @@ export const App: React.FC = () => {
           </div>
           <div>
             <div className="brand-title">
-              ZION <span className="brand-tag">4.1.0</span>
+              ZION <span className="brand-tag">4.2.0</span>
               {agentConnected && (
                 <span
                   className="agent-bridge-pill"
@@ -1959,7 +2689,7 @@ export const App: React.FC = () => {
             >
               <FolderOpen size={14} />
               <span>
-                {activeFolderLeaf} ({activeFolderTakesCount} Takes)
+                {activeFolderLeaf} ({activeBinShots.length} Shots)
               </span>
             </button>
           )}
@@ -2101,6 +2831,38 @@ export const App: React.FC = () => {
                 {telemetry.pointerLocked ? 'MOUSE LOCKED' : 'FREE CURSOR'}
               </span>
             </div>
+
+            <div
+              className="segmented-row"
+              style={{ marginBottom: 8 }}
+              role="group"
+              aria-label="Mouse Drag Camera Mode"
+            >
+              {(
+                [
+                  ['look', 'Drag: Look'],
+                  ['move', 'Drag: Move'],
+                  ['orbit', 'Drag: Orbit'],
+                ] as const
+              ).map(([mId, mLbl]) => (
+                <button
+                  key={mId}
+                  type="button"
+                  className={`seg-btn ${dragToolMode === mId ? 'active' : ''}`}
+                  onClick={() => setDragToolMode(mId)}
+                  title={
+                    mId === 'look'
+                      ? 'Left-drag pans/tilts camera aim (Shift+Drag moves X/Y, Option+Drag orbits)'
+                      : mId === 'move'
+                      ? 'Left-drag moves (trucks & booms) camera X/Y position in 3D space'
+                      : 'Left-drag orbits camera in a 3D arc around the character'
+                  }
+                >
+                  {mLbl}
+                </button>
+              ))}
+            </div>
+
             <button
               type="button"
               className={`fly-engage-btn ${telemetry.pointerLocked ? 'engaged' : ''}`}
@@ -2112,8 +2874,9 @@ export const App: React.FC = () => {
                 : 'Engage AAA Mouse Flight (F)'}
             </button>
             <p className="micro-help">
-              Fly with <strong>WASD / QE + Drag</strong>, press <strong>K</strong> to
-              drop camera marks, and hit <strong>Play</strong>.
+              <strong>WASD / QE</strong> move · <strong>Scroll</strong> dollies in/out ·{' '}
+              <strong>Shift+Drag</strong> moves X/Y · <strong>Alt+Drag</strong> orbits ·{' '}
+              <strong>Alt+Scroll</strong> zooms lens.
             </p>
           </div>
 
@@ -2179,7 +2942,7 @@ export const App: React.FC = () => {
             </div>
           </div>
 
-          {/* 35mm Prime Lenses */}
+          {/* 35mm Prime Lenses, Auto-Pin Mark & Optical DoF / Rack-Focus */}
           <div className="panel-card">
             <div className="card-header">
               <span>
@@ -2187,6 +2950,36 @@ export const App: React.FC = () => {
               </span>
               <span className="amber-readout">{telemetry.focalLengthMm}mm</span>
             </div>
+
+            {selectedKeyframe && (
+              <div className="pin-mark-bar">
+                <label
+                  className="auto-rig-toggle"
+                  title="Automatically save your live camera angle, lens & Dutch roll edits directly onto the selected keyframe mark so Play never snaps back"
+                >
+                  <input
+                    type="checkbox"
+                    checked={autoPinSelectedMark}
+                    onChange={(e) => setAutoPinSelectedMark(e.target.checked)}
+                  />
+                  <span>
+                    <Pin size={11} /> Pin Edits →{' '}
+                    <strong>{selectedKeyframe.label}</strong>
+                  </span>
+                </label>
+                {keyframes.length > 1 && (
+                  <button
+                    type="button"
+                    className="mini-pill"
+                    title={`Apply ${focalMm}mm across all ${keyframes.length} marks in this shot`}
+                    onClick={() => handleApplyFocalToAllMarks(focalMm)}
+                  >
+                    All Marks
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="prime-grid">
               {PRIME_LENSES.map((mm, idx) => (
                 <button
@@ -2216,6 +3009,131 @@ export const App: React.FC = () => {
                 onChange={(e) => handleSetFocal(Number(e.target.value))}
               />
             </div>
+
+            {/* Optical Depth of Field (Aperture F-Stop), Rack-Focus Target & Dutch Roll */}
+            {selectedKeyframe && (
+              <div className="optics-dof-subbox">
+                <div className="dof-fstop-row">
+                  <span>Aperture DoF</span>
+                  <div className="dof-pills">
+                    {(
+                      [
+                        [1.4, 'f/1.4'],
+                        [1.8, 'f/1.8'],
+                        [2.8, 'f/2.8'],
+                        [5.6, 'f/5.6'],
+                        [16, 'Sharp'],
+                      ] as const
+                    ).map(([fVal, fLbl]) => {
+                      const curF = selectedKeyframe.apertureFStop ?? 16;
+                      const isAct =
+                        fVal >= 11
+                          ? curF >= 11
+                          : Math.abs(curF - fVal) < 0.25;
+                      return (
+                        <button
+                          key={fLbl}
+                          type="button"
+                          className={`mini-pill ${isAct ? 'active' : ''}`}
+                          onClick={() =>
+                            handleUpdateMarkFields(selectedKeyframe.id, {
+                              apertureFStop: fVal >= 11 ? undefined : fVal,
+                              ...(fVal < 11 &&
+                              !selectedKeyframe.focusTargetActorId &&
+                              !selectedKeyframe.focusDistanceM &&
+                              actorsList[0]
+                                ? {
+                                    focusTargetActorId:
+                                      selectedKeyframe.targetActorId ||
+                                      actorsList[0].id,
+                                    focusAimBone: 'eyes' as ActorAimBone,
+                                  }
+                                : {}),
+                            })
+                          }
+                        >
+                          {fLbl}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {(selectedKeyframe.apertureFStop ?? 16) < 11 && (
+                  <div className="form-row" style={{ marginTop: 6 }}>
+                    <label htmlFor="focus-target-sel">Focus Pull</label>
+                    <select
+                      id="focus-target-sel"
+                      className="studio-select"
+                      value={selectedKeyframe.focusTargetActorId ?? ''}
+                      onChange={(e) =>
+                        handleUpdateMarkFields(selectedKeyframe.id, {
+                          focusTargetActorId: e.target.value || null,
+                          focusAimBone: 'eyes',
+                        })
+                      }
+                    >
+                      <option value="">Manual Focus Distance</option>
+                      {actorsList.map((a) => (
+                        <option key={a.id} value={a.id}>
+                          Focus Eyes → {a.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {(selectedKeyframe.apertureFStop ?? 16) < 11 &&
+                  !selectedKeyframe.focusTargetActorId && (
+                    <div className="slider-field">
+                      <label>
+                        <span>Focus Distance</span>
+                        <span>
+                          {(selectedKeyframe.focusDistanceM ?? 3.0).toFixed(2)}m
+                        </span>
+                      </label>
+                      <input
+                        type="range"
+                        min={0.5}
+                        max={35}
+                        step={0.1}
+                        value={selectedKeyframe.focusDistanceM ?? 3.0}
+                        onChange={(e) =>
+                          handleUpdateMarkFields(selectedKeyframe.id, {
+                            focusDistanceM: Number(e.target.value),
+                          })
+                        }
+                      />
+                    </div>
+                  )}
+
+                <div className="slider-field" style={{ marginTop: 4 }}>
+                  <label>
+                    <span>Dutch Roll Tilt</span>
+                    <span>
+                      {Math.round(telemetry.roll)}°{' '}
+                      {Math.abs(telemetry.roll) > 0.5 && (
+                        <button
+                          type="button"
+                          className="inline-reset-link"
+                          onClick={() => handleSetDutchRoll(0)}
+                        >
+                          Level 0°
+                        </button>
+                      )}
+                    </span>
+                  </label>
+                  <input
+                    type="range"
+                    min={-45}
+                    max={45}
+                    step={1}
+                    value={Math.round(telemetry.roll)}
+                    onChange={(e) => handleSetDutchRoll(Number(e.target.value))}
+                  />
+                </div>
+              </div>
+            )}
           </div>
 
           {/* Stabilization & Rig Physics */}
@@ -2418,6 +3336,27 @@ export const App: React.FC = () => {
             </div>
           </div>
 
+          {/* ORGANIZED SCENE SHOT SWITCHER & IN-PLACE SHOT EDITOR BAR */}
+          {activeProject && (
+            <SceneShotStrip
+              activeBinLabel={activeFolderLeaf || 'Root'}
+              binShots={activeBinShots}
+              editingShotName={editingShotName}
+              hasUnsavedShotEdits={hasUnsavedShotEdits}
+              savingBusy={savingShotBusy}
+              exportBusy={exportBusy}
+              revisions={shotRevisions}
+              onOpenBinBrowser={() => setShowExplorerModal(true)}
+              onSelectShot={(sh) => void handleLoadTakeSceneInto3D(sh)}
+              onStartNewShot={handleStartNewShotInBin}
+              onSaveShot3DEdit={() => handleSaveShot3DEdit()}
+              onUpdateAndRerenderShot={handleUpdateAndRerenderActiveShot}
+              onSaveShotAsCopy={(newName) => handleSaveShot3DEdit(newName)}
+              onLoadRevisions={handleLoadShotRevisions}
+              onRestoreRevision={handleRestoreShotRevision}
+            />
+          )}
+
           {/* Live AI Director Toast Banner */}
           {agentNote && (
             <div className="agent-director-toast" role="status">
@@ -2478,6 +3417,7 @@ export const App: React.FC = () => {
               setViewMode((m) => (m === 'shot' ? 'director' : 'shot'))
             }
             onBreakTimelineToManualFly={breakTimelineToManualFly}
+            dragToolMode={dragToolMode}
           />
 
           <TimelineChoreographer
@@ -2531,7 +3471,16 @@ export const App: React.FC = () => {
               <kbd>E</kbd> <kbd>Q</kbd> <span>Boom</span>
             </div>
             <div className="key-group">
-              <kbd>Drag</kbd> / <kbd>F</kbd> <span>Look</span>
+              <kbd>Drag</kbd> <span>Look</span>
+            </div>
+            <div className="key-group">
+              <kbd>Shift+Drag</kbd> <span>Move X/Y</span>
+            </div>
+            <div className="key-group">
+              <kbd>Alt+Drag</kbd> <span>Orbit</span>
+            </div>
+            <div className="key-group">
+              <kbd>Scroll</kbd> <span>Dolly</span>
             </div>
             <div className="key-group">
               <kbd>K</kbd> <span>Drop Mark</span>
@@ -2554,15 +3503,22 @@ export const App: React.FC = () => {
           </footer>
         </main>
 
-        {/* RIGHT PANEL: CAST, MODULAR SET & PROJECT IMAGE->CLAY STUDIO */}
+        {/* RIGHT PANEL: CAST, 3D LIGHTS, MODULAR SET & PROJECT IMAGE->CLAY STUDIO */}
         <aside className="zion-sidebar right-sidebar">
-          <div className="tab-header three-tabs">
+          <div className="tab-header four-tabs">
             <button
               type="button"
               className={`tab-btn ${rightTab === 'cast' ? 'active' : ''}`}
               onClick={() => setRightTab('cast')}
             >
               <Users size={12} /> Cast ({actorsList.length})
+            </button>
+            <button
+              type="button"
+              className={`tab-btn ${rightTab === 'lights' ? 'active' : ''}`}
+              onClick={() => setRightTab('lights')}
+            >
+              <Lightbulb size={12} /> Lights ({lightsList.length})
             </button>
             <button
               type="button"
@@ -2580,7 +3536,25 @@ export const App: React.FC = () => {
             </button>
           </div>
 
-          {rightTab === 'project' ? (
+          {rightTab === 'lights' ? (
+            <LightingStudioPanel
+              lighting={lighting}
+              lightsList={lightsList}
+              selectedLightId={selectedLightId}
+              atmosphere={atmosphere}
+              actorsList={actorsList}
+              cameraPosition={telemetry.position}
+              selectedActorId={
+                selectedNode?.type === 'actor' ? selectedNode.id : null
+              }
+              onChangeLightingPreset={setLighting}
+              onSelectLight={setSelectedLightId}
+              onAddLight={handleAddLight}
+              onUpdateLight={handleUpdateLight}
+              onDeleteLight={handleDeleteLight}
+              onUpdateAtmosphere={handleUpdateAtmosphere}
+            />
+          ) : rightTab === 'project' ? (
             <ProjectImageBuilder
               activeProjectName={activeProject?.name ?? null}
               shelfLocations={shelfLocations}
@@ -3133,8 +4107,12 @@ export const App: React.FC = () => {
 
                   <div className="slider-field">
                     <label>
-                      <span>Rotation Yaw</span>
-                      <span>{selectedProp.rotationY}°</span>
+                      <span>Rotation Yaw / Pitch / Roll</span>
+                      <span>
+                        {selectedProp.rotationY}° ·{' '}
+                        {selectedProp.rotationX ?? 0}° ·{' '}
+                        {selectedProp.rotationZ ?? 0}°
+                      </span>
                     </label>
                     <input
                       type="range"
@@ -3148,6 +4126,66 @@ export const App: React.FC = () => {
                         })
                       }
                     />
+                    <input
+                      type="range"
+                      min={-90}
+                      max={90}
+                      step={2}
+                      value={selectedProp.rotationX ?? 0}
+                      onChange={(e) =>
+                        updateProp(selectedProp.id, {
+                          rotationX: Number(e.target.value),
+                        })
+                      }
+                    />
+                    <input
+                      type="range"
+                      min={-90}
+                      max={90}
+                      step={2}
+                      value={selectedProp.rotationZ ?? 0}
+                      onChange={(e) =>
+                        updateProp(selectedProp.id, {
+                          rotationZ: Number(e.target.value),
+                        })
+                      }
+                    />
+                  </div>
+
+                  <div className="swatch-row">
+                    <span>Surface Tint &amp; Mode</span>
+                    <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <input
+                        type="color"
+                        value={
+                          selectedProp.tint &&
+                          /^#[0-9a-f]{6}$/i.test(selectedProp.tint)
+                            ? selectedProp.tint
+                            : '#c8c2b6'
+                        }
+                        onChange={(e) =>
+                          updateProp(selectedProp.id, { tint: e.target.value })
+                        }
+                        className="native-color-chip"
+                        aria-label="Prop surface color"
+                      />
+                      <select
+                        className="compact-select"
+                        value={selectedProp.materialMode ?? 'clay'}
+                        onChange={(e) =>
+                          updateProp(selectedProp.id, {
+                            materialMode: e.target.value as
+                              | 'clay'
+                              | 'original'
+                              | 'emissive',
+                          })
+                        }
+                      >
+                        <option value="clay">Clay</option>
+                        <option value="original">Original GLB</option>
+                        <option value="emissive">Emissive Glow</option>
+                      </select>
+                    </div>
                   </div>
 
                   <div className="slider-field">

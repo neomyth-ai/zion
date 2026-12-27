@@ -1,8 +1,18 @@
-import type { AspectRatio, ZionProjectFile } from './stage';
+import type {
+  ActorProxyMode,
+  AspectRatio,
+  ControlPackId,
+  PhotoStageConfig,
+  ShotGuidanceLevel,
+  StabilizationMode,
+  ZionProjectFile,
+} from './stage';
 
 export type ProjectTemplateKind = 'microdrama' | 'film' | 'blank';
 
 export type TakeApprovalStatus = 'unreviewed' | 'approved' | 'not_good';
+
+export type ShotAuthorKind = 'agent' | 'human';
 
 export interface ProjectSummary {
   id: string; // folder slug under projects/
@@ -32,14 +42,27 @@ export interface ProjectFolderNode {
   isNotGood: boolean;
   directTakeCount: number;
   totalTakeCount: number;
+  looseLegacyFileCount?: number;
   children: ProjectFolderNode[];
 }
 
-export interface ProjectTakeItem {
-  id: string; // mp4RelPath
-  baseName: string; // filename without .mp4
-  displayName: string;
+export interface ProjectShotPassVideo {
   pass: 'clay' | 'depth' | 'normal' | 'lineart' | 'skeleton' | 'unknown';
+  mp4RelPath: string;
+  mediaUrl: string;
+  sizeBytes: number;
+}
+
+export interface ProjectTakeItem {
+  id: string; // mp4RelPath or sceneRelPath for 3D-only drafts
+  baseName: string; // filename without .mp4 or shot slug
+  displayName: string;
+  shotName?: string;
+  isShotPackage?: boolean;
+  shotPackageRelPath?: string | null;
+  hasVideo?: boolean;
+  pass: 'clay' | 'depth' | 'normal' | 'lineart' | 'skeleton' | 'unknown';
+  availablePasses?: ProjectShotPassVideo[];
   fps: number | null;
   folderRelPath: string;
   mp4RelPath: string;
@@ -49,9 +72,27 @@ export interface ProjectTakeItem {
   promptText: string | null;
   sceneRelPath: string | null;
   hasSceneSidecar: boolean;
+  revision?: number;
+  revisionsCount?: number;
+  lastEditedBy?: ShotAuthorKind;
+  guidance?: ShotGuidanceLevel;
+  actorProxy?: ActorProxyMode;
+  controlPack?: string | null;
+  lensSummary?: string | null;
+  lightsCount?: number;
+  durationSec?: number | null;
   status: TakeApprovalStatus;
   sizeBytes: number;
   createdAt: string;
+  updatedAt?: string;
+}
+
+export interface ProjectShotRevisionSummary {
+  revisionId: string;
+  revision: number;
+  author: ShotAuthorKind;
+  savedAt: string;
+  hasArchivedVideos: boolean;
 }
 
 export interface ProjectTreeResponse {
@@ -60,10 +101,30 @@ export interface ProjectTreeResponse {
   takes: ProjectTakeItem[];
 }
 
+export interface SavedShotRigSettings {
+  mode: StabilizationMode;
+  moveSpeed: number;
+  lookSensitivity: number;
+  damping: number;
+  handheldIntensity: number;
+}
+
 export interface SavedShotSceneSidecar extends ZionProjectFile {
   savedAt: string;
   shotName: string;
   activeShotId: string | null;
+  activePresetId?: string;
+  photoStage?: PhotoStageConfig | null;
+  rig?: SavedShotRigSettings;
+  actorProxy?: ActorProxyMode;
+  controlPack?: ControlPackId | string;
+  generationPrompt?: string;
+  negativePrompt?: string;
+  referenceImages?: string[];
+  exportFps?: 24 | 30;
+  exportResolution?: '720p' | '1080p';
+  revision?: number;
+  lastEditedBy?: ShotAuthorKind;
 }
 
 export interface ProjectShelfLocationAsset {

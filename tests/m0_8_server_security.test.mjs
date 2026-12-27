@@ -120,6 +120,12 @@ try {
   console.log('✅ M0.8 Local Server Security & Port Fallback tests PASSED!');
 } finally {
   serverProc.kill('SIGTERM');
+  if (serverProc.exitCode === null) {
+    await new Promise((r) => {
+      serverProc.once('exit', r);
+      setTimeout(r, 1500);
+    });
+  }
   blocker.close();
-  fs.rmSync(tempSupport, { recursive: true, force: true });
+  fs.rmSync(tempSupport, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
 }

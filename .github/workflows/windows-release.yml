@@ -1,0 +1,343 @@
+name: Zion Windows 10/11 Build, Media Foundation & WebView2 QA + Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag to attach Windows installer & portable ZIPs (e.g. v4.2.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  windows-build-qa-release:
+    name: Windows 10/11 (x64 + ARM64) · Direct3D11, Media Foundation & EcoQoS QA
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Rust Toolchain (x64 + ARM64 MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc,aarch64-pc-windows-msvc
+
+      - name: Cache Rust Build Artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "windows -> target"
+          cache-on-failure: true
+
+      - name: Install JS Dependencies & Build WebGL Studio + Standalone Server
+        shell: pwsh
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          if (-not (Test-Path "dist\index.html") -or -not (Test-Path "dist-server\server.mjs")) {
+            throw "Expected dist\index.html and dist-server\server.mjs after npm run build"
+          }
+          Write-Host "Built dist\ and dist-server\server.mjs cleanly."
+
+      - name: Build Native Windows Binaries (x86_64-pc-windows-msvc Release)
+        working-directory: windows
+        shell: pwsh
+        run: |
+          cargo build --release --target x86_64-pc-windows-msvc
+          foreach ($bin in @("Zion.exe", "ZionAVEncoder.exe", "zion.exe")) {
+            $item = Get-Item "target\x86_64-pc-windows-msvc\release\$bin"
+            $mb = [math]::Round($item.Length / 1MB, 2)
+            Write-Host "Built x64 $bin ($mb MB)"
+          }
+
+      - name: Build Native Windows Binaries (aarch64-pc-windows-msvc Release)
+        working-directory: windows
+        shell: pwsh
+        run: |
+          cargo build --release --target aarch64-pc-windows-msvc
+          foreach ($bin in @("Zion.exe", "ZionAVEncoder.exe", "zion.exe")) {
+            $item = Get-Item "target\aarch64-pc-windows-msvc\release\$bin"
+            $mb = [math]::Round($item.Length / 1MB, 2)
+            Write-Host "Built ARM64 $bin ($mb MB)"
+          }
+
+      - name: Stage Zero-Prerequisite Windows Bundles (x64 & ARM64 + Portable Node 20 Runtime)
+        shell: pwsh
+        run: |
+          Copy-Item "windows\target\x86_64-pc-windows-msvc\release\ZionAVEncoder.exe" -Destination "dist-server\ZionAVEncoder.exe" -Force
+
+          $nodeVer = "v20.18.3"
+          foreach ($pair in @(
+            @{ Arch = "x64";   Triple = "x86_64-pc-windows-msvc";  NodeArch = "win-x64" },
+            @{ Arch = "arm64"; Triple = "aarch64-pc-windows-msvc"; NodeArch = "win-arm64" }
+          )) {
+            $stage = "build\stage-$($pair.Arch)"
+            if (Test-Path $stage) { Remove-Item -Recurse -Force $stage }
+            New-Item -ItemType Directory -Force -Path "$stage\bin", "$stage\runtime", "$stage\resources\app\cli", "$stage\resources\app\mcp", "$stage\resources\app\docs", "$stage\resources\app\src\shared" | Out-Null
+
+            Copy-Item "windows\target\$($pair.Triple)\release\Zion.exe" -Destination "$stage\Zion.exe" -Force
+            Copy-Item "windows\target\$($pair.Triple)\release\ZionAVEncoder.exe" -Destination "$stage\ZionAVEncoder.exe" -Force
+            Copy-Item "windows\target\$($pair.Triple)\release\zion.exe" -Destination "$stage\zion.exe" -Force
+            Copy-Item "windows\target\$($pair.Triple)\release\zion.exe" -Destination "$stage\bin\zion.exe" -Force
+
+            $nodeUrl = "https://nodejs.org/dist/$nodeVer/$($pair.NodeArch)/node.exe"
+            Write-Host "Downloading standalone Node runtime ($nodeUrl)..."
+            curl.exe -fsSL --retry 3 $nodeUrl -o "$stage\runtime\node.exe"
+
+            Copy-Item "dist-server\server.mjs" -Destination "$stage\resources\app\server.mjs" -Force
+            Copy-Item -Recurse "dist" -Destination "$stage\resources\app\dist" -Force
+            Copy-Item "cli\zion.mjs" -Destination "$stage\resources\app\cli\zion.mjs" -Force
+            Copy-Item "mcp\zion-mcp-server.mjs" -Destination "$stage\resources\app\mcp\zion-mcp-server.mjs" -Force
+            Copy-Item "src\shared\crowdVariance.mjs" -Destination "$stage\resources\app\src\shared\crowdVariance.mjs" -Force
+            Copy-Item "docs\AGENT_GUIDE.md" -Destination "$stage\resources\app\docs\AGENT_GUIDE.md" -Force
+            Copy-Item "THIRD_PARTY.md" -Destination "$stage\resources\app\THIRD_PARTY.md" -Force
+            Copy-Item "README.md", "LICENSE", "THIRD_PARTY.md", "CHANGELOG.md", "SKILL.md", "CLAUDE.md" -Destination $stage -Force
+          }
+          Write-Host "Staged x64 & ARM64 bundles cleanly."
+
+      - name: "Suite 1: Licence-Clean Media Foundation H.264 Encoder, Animatic Concat & Recycle Bin QA"
+        shell: pwsh
+        run: |
+          $enc = (Resolve-Path "build\stage-x64\ZionAVEncoder.exe").Path
+          $infoRaw = & $enc -buildconf | Out-String
+          Write-Host $infoRaw
+          $info = $infoRaw | ConvertFrom-Json
+          if (-not $info.ok -or $info.gpl -ne $false -or $info.libx264 -ne $false -or $info.platform -ne "win32") {
+            throw "ZionAVEncoder licence/info verification failed"
+          }
+
+          Add-Type -AssemblyName System.Drawing
+          $qaDir = Join-Path $env:RUNNER_TEMP "zion-mf-qa"
+          if (Test-Path $qaDir) { Remove-Item -Recurse -Force $qaDir }
+          New-Item -ItemType Directory -Force -Path $qaDir | Out-Null
+
+          # Generate 24 animated 1280x720 JPEG frames concatenated into frames.mjpeg + a 260x52 PNG HUD badge
+          $mjpegPath = Join-Path $qaDir "frames.mjpeg"
+          $msAll = New-Object System.IO.MemoryStream
+          for ($f = 0; $f -lt 24; $f++) {
+            $bmp = New-Object System.Drawing.Bitmap(1280, 720)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.Clear([System.Drawing.Color]::FromArgb(255, 14, 22, 38))
+            $brush = New-Object System.Drawing.SolidBrush([System.Drawing.Color]::FromArgb(255, 255, 122, 26))
+            $g.FillEllipse($brush, 120 + ($f * 36), 240, 180, 180)
+            $brush.Dispose()
+            $g.Dispose()
+            $bmp.Save($msAll, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+            $bmp.Dispose()
+          }
+          [System.IO.File]::WriteAllBytes($mjpegPath, $msAll.ToArray())
+          $msAll.Dispose()
+
+          $badgePath = Join-Path $qaDir "hud_badge.png"
+          $bbmp = New-Object System.Drawing.Bitmap(260, 52)
+          $bg = [System.Drawing.Graphics]::FromImage($bbmp)
+          $bg.Clear([System.Drawing.Color]::FromArgb(210, 15, 23, 42))
+          $bg.Dispose()
+          $bbmp.Save($badgePath, [System.Drawing.Imaging.ImageFormat]::Png)
+          $bbmp.Dispose()
+
+          $seg1 = Join-Path $qaDir "seg1.mp4"
+          $seg2 = Join-Path $qaDir "seg2.mp4"
+          $enc1Raw = cmd.exe /c "type `"$mjpegPath`" | `"$enc`" encode --fps 24 --pass depth --output `"$seg1`"" | Out-String
+          Write-Host "Encode 1: $enc1Raw"
+          $enc1 = $enc1Raw | ConvertFrom-Json
+          if (-not $enc1.ok -or $enc1.frames -ne 24 -or $enc1.width -ne 1280 -or $enc1.height -ne 720 -or $enc1.rawFramesSha256.Length -ne 64) {
+            throw "Media Foundation encode 1 failed: $enc1Raw"
+          }
+          Start-Sleep -Milliseconds 1100
+          $enc2Raw = cmd.exe /c "type `"$mjpegPath`" | `"$enc`" encode --fps 24 --pass depth --output `"$seg2`"" | Out-String
+          $enc2 = $enc2Raw | ConvertFrom-Json
+          if ($enc1.rawFramesSha256 -ne $enc2.rawFramesSha256) {
+            throw "Expected identical rawFramesSha256 across runs"
+          }
+
+          $b1 = [System.IO.File]::ReadAllBytes($seg1)
+          $ftyp = [System.Text.Encoding]::ASCII.GetString($b1, 4, 4)
+          if ($b1.Length -lt 4096 -or $ftyp -ne "ftyp") {
+            throw "Invalid MP4 header on seg1.mp4 (len=$($b1.Length), box=$ftyp)"
+          }
+
+          # Concat 2 segments with HUD badge overlay -> animatic.mp4
+          $manifestPath = Join-Path $qaDir "concat_manifest.json"
+          @{
+            fps = 24
+            segments = @(
+              @{ videoPath = $seg1; badgePngPath = $badgePath },
+              @{ videoPath = $seg2; badgePngPath = $badgePath }
+            )
+          } | ConvertTo-Json -Depth 4 | Set-Content -Path $manifestPath -Encoding UTF8
+
+          $animatic = Join-Path $qaDir "animatic.mp4"
+          $catRaw = & $enc concat --manifest $manifestPath --output $animatic | Out-String
+          Write-Host "Concat: $catRaw"
+          $cat = $catRaw | ConvertFrom-Json
+          if (-not $cat.ok -or $cat.frames -ne 48 -or -not (Test-Path $animatic)) {
+            throw "Media Foundation concat failed: $catRaw"
+          }
+
+          # Test non-destructive Recycle Bin trash & Put-Back restore
+          $dummyProj = Join-Path $qaDir "SampleProduction"
+          New-Item -ItemType Directory -Force -Path $dummyProj | Out-Null
+          Set-Content -Path (Join-Path $dummyProj "project.json") -Value '{"name":"WinTest"}' -Encoding UTF8
+          $trashRaw = & $enc trash $dummyProj | Out-String
+          Write-Host "Trash: $trashRaw"
+          $tr = $trashRaw | ConvertFrom-Json
+          if (-not $tr.ok -or (Test-Path $dummyProj) -or -not (Test-Path $tr.trashPath)) {
+            throw "Recycle Bin trash failed: $trashRaw"
+          }
+          Move-Item -Path $tr.trashPath -Destination $dummyProj
+          if (-not (Test-Path (Join-Path $dummyProj "project.json"))) {
+            throw "Recycle Bin Put-Back restore failed"
+          }
+          Write-Host "PASSED Suite 1: Media Foundation H.264 encode, HUD concat & Recycle Bin Put-Back!"
+
+      - name: "Suite 2: Cross-Platform CLI, 11-Tool MCP Server & Golden Regression Tests on Windows"
+        shell: pwsh
+        run: |
+          $cli = (Resolve-Path "build\stage-x64\bin\zion.exe").Path
+          $ver = (& $cli --version | Out-String).Trim()
+          Write-Host "zion.exe --version => $ver"
+          if ($ver -ne "4.2.0") { throw "Expected zion.exe version 4.2.0, got $ver" }
+
+          $mcpInput = @(
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}'
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+          ) -join "`n"
+          $mcpRaw = $mcpInput | & $cli --mcp | Out-String
+          $lines = @($mcpRaw -split "`r?`n" | Where-Object { $_.Trim() -ne "" })
+          if ($lines.Count -lt 2) { throw "MCP stdio returned fewer than 2 responses: $mcpRaw" }
+          $toolsObj = $lines[1] | ConvertFrom-Json
+          $toolCount = $toolsObj.result.tools.Count
+          Write-Host "Verified zion.exe --mcp exposes $toolCount native tools on Windows"
+          if ($toolCount -lt 11) { throw "Expected >= 11 MCP tools, got $toolCount" }
+
+          $winTests = @(
+            "tests/a0_4_migrations.test.mjs",
+            "tests/m0_7_portable_paths.test.mjs",
+            "tests/m0_8_server_security.test.mjs",
+            "tests/m0_3_honest_prompt.test.mjs",
+            "tests/m0_4_easing_and_settle.test.mjs",
+            "tests/a0_2_procedural_life.test.mjs",
+            "tests/a0_3_crowd_variance.test.mjs",
+            "tests/m0_9_delete_to_trash.test.mjs",
+            "tests/shot_edit_and_organization.test.mjs"
+          )
+          foreach ($tf in $winTests) {
+            Write-Host "==> Running $tf on Windows..."
+            node $tf
+            if ($LASTEXITCODE -ne 0) { throw "Windows golden test failed: $tf" }
+          }
+          Write-Host "PASSED Suite 2: All cross-platform golden tests + Headless Edge Direct3D11 shot editing passed on Windows!"
+
+      - name: "Suite 3: Live Microsoft Edge WebView2 Direct3D11 GUI + EcoQoS Self-Test (Zion.exe --selftest)"
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path "build\stage-x64\Zion.exe").Path
+          $logFile = Join-Path $env:RUNNER_TEMP "zion-win-selftest.log"
+          $supDir = Join-Path $env:RUNNER_TEMP "zion-win-selftest-support"
+          if (Test-Path $logFile) { Remove-Item -Force $logFile }
+          if (Test-Path $supDir) { Remove-Item -Recurse -Force $supDir }
+          New-Item -ItemType Directory -Force -Path $supDir | Out-Null
+
+          $env:ZION_SELFTEST_LOG = $logFile
+          $env:ZION_APP_SUPPORT_DIR = $supDir
+          $env:ZION_PORT = "18779"
+
+          $proc = Start-Process -FilePath $exe -ArgumentList "--selftest" -PassThru
+          $finished = $proc.WaitForExit(180000)
+          if (-not $finished) {
+            Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            if (Test-Path $logFile) { Get-Content $logFile | Write-Host }
+            throw "Zion.exe --selftest timed out after 180s"
+          }
+
+          if (-not (Test-Path $logFile)) {
+            throw "Zion.exe --selftest exited (code $($proc.ExitCode)) without writing $logFile"
+          }
+
+          $logContent = Get-Content $logFile
+          Write-Host "================ ZION WINDOWS WEBVIEW2 SELFTEST ================"
+          $logContent | ForEach-Object { Write-Host $_ }
+          Write-Host "================================================================"
+
+          $fails = @($logContent | Where-Object { $_ -match "^FAIL" })
+          $passedAll = @($logContent | Where-Object { $_ -eq "ALL_ZION_WINDOWS_TESTS_PASSED" })
+          if ($fails.Count -gt 0 -or $passedAll.Count -eq 0 -or $proc.ExitCode -ne 0) {
+            throw "Zion.exe WebView2 selftest failed (exit=$($proc.ExitCode), fails=$($fails.Count))"
+          }
+          Write-Host "PASSED Suite 3: Live Edge WebView2 Direct3D11 + Media Foundation MP4 + EcoQoS GUI Self-Test!"
+
+      - name: Package Inno Setup 6 Installer (.exe) & Portable ZIPs (x64 + ARM64)
+        shell: pwsh
+        run: |
+          $pkg = Get-Content "package.json" -Raw | ConvertFrom-Json
+          $ver = $pkg.version
+
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+          }
+          & $iscc "/DAppVersion=$ver" "/DAppArch=x64" "/DStageDir=..\..\build\stage-x64" "windows\installer\zion.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup installer compilation failed" }
+
+          foreach ($arch in @("x64", "arm64")) {
+            $zipOut = "build\Zion-$ver-Windows-$arch-Portable.zip"
+            if (Test-Path $zipOut) { Remove-Item -Force $zipOut }
+            Compress-Archive -Path "build\stage-$arch\*" -DestinationPath $zipOut
+          }
+
+          Get-ChildItem "build\Zion-*" | Format-Table Name, @{Label="MB";Expression={[math]::Round($_.Length / 1MB, 2)}} -AutoSize
+
+      - name: Smoke-Test Silent Windows Installer Execution
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem "build\Zion-Setup-*-Windows-x64.exe" | Select-Object -First 1
+          if (-not $setup) { throw "Zion-Setup-*-Windows-x64.exe missing in build\" }
+          $installDir = Join-Path $env:RUNNER_TEMP "ZionInstalledSmokeTest"
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$installDir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) {
+            throw "Silent Windows installer exited with code $($p.ExitCode)"
+          }
+          foreach ($rel in @("Zion.exe", "ZionAVEncoder.exe", "bin\zion.exe", "runtime\node.exe", "resources\app\server.mjs", "resources\app\dist\index.html")) {
+            $full = Join-Path $installDir $rel
+            if (-not (Test-Path $full)) { throw "Installed file missing: $full" }
+          }
+          $cliVer = (& (Join-Path $installDir "bin\zion.exe") --version | Out-String).Trim()
+          if ($cliVer -ne "4.2.0") { throw "Installed zion.exe --version returned $cliVer" }
+          Write-Host "Verified silent Windows installer & zero-prerequisite bundle!"
+
+      - name: Upload Windows Release Packages Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zion-windows-packages
+          path: |
+            build/Zion-Setup-*-Windows-x64.exe
+            build/Zion-*-Windows-x64-Portable.zip
+            build/Zion-*-Windows-arm64-Portable.zip
+          if-no-files-found: error
+
+      - name: Attach Windows Installer & Portable ZIPs to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ inputs.release_tag }}"
+          if (-not $tag) { $tag = "${{ github.ref_name }}" }
+          Write-Host "Attaching Windows packages to GitHub Release $tag..."
+          $assets = Get-ChildItem "build\Zion-Setup-*-Windows-x64.exe", "build\Zion-*-Windows-x64-Portable.zip", "build\Zion-*-Windows-arm64-Portable.zip" | ForEach-Object { $_.FullName }
+          gh release upload $tag $assets --clobber
+          Write-Host "Successfully uploaded Windows release assets to $tag!"

@@ -28,7 +28,19 @@ export function getZionAppSupportDir(): string {
     fs.mkdirSync(custom, { recursive: true });
     return custom;
   }
-  const dir = path.join(os.homedir(), 'Library', 'Application Support', 'Zion');
+  const dir =
+    process.platform === 'win32'
+      ? process.env.LOCALAPPDATA && process.env.LOCALAPPDATA.trim()
+        ? path.join(process.env.LOCALAPPDATA.trim(), 'Zion')
+        : path.join(os.homedir(), 'AppData', 'Local', 'Zion')
+      : process.platform === 'darwin'
+      ? path.join(os.homedir(), 'Library', 'Application Support', 'Zion')
+      : path.join(
+          process.env.XDG_CONFIG_HOME && process.env.XDG_CONFIG_HOME.trim()
+            ? process.env.XDG_CONFIG_HOME.trim()
+            : path.join(os.homedir(), '.config'),
+          'Zion'
+        );
   fs.mkdirSync(dir, { recursive: true });
   return dir;
 }
@@ -42,11 +54,23 @@ export function getZionSettingsFilePath(): string {
 }
 
 export function getDefaultFallbackWorkspaceRoot(): string {
+  if (process.platform === 'win32') {
+    return path.join(os.homedir(), 'Videos', 'Zion Camera Lab');
+  }
   return path.join(os.homedir(), 'Movies', 'Zion Camera Lab');
 }
 
 function expandTilde(rawPath: string): string {
-  return path.resolve(rawPath.trim().replace(/^~(?=$|\/)/, os.homedir()));
+  let s = rawPath.trim();
+  if (process.platform === 'win32') {
+    s = s
+      .replace(/%USERPROFILE%/gi, os.homedir())
+      .replace(
+        /%LOCALAPPDATA%/gi,
+        process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+      );
+  }
+  return path.resolve(s.replace(/^~(?=$|[/\\])/, os.homedir()));
 }
 
 function deriveProjectsRootFromWorkspace(workspaceOrProjectsAbs: string): {
@@ -83,6 +107,20 @@ function discoverGoogleDriveZionWorkspace(): {
   root: string;
   label: string;
 } | null {
+  if (process.platform === 'win32') {
+    const winCandidates = [
+      path.join(os.homedir(), 'Google Drive', 'My Drive', 'NeoMyth.ai', 'All Repos', 'Zion'),
+      'G:\\My Drive\\NeoMyth.ai\\All Repos\\Zion',
+      'H:\\My Drive\\NeoMyth.ai\\All Repos\\Zion',
+    ];
+    for (const cand of winCandidates) {
+      if (fs.existsSync(cand)) {
+        return { root: cand, label: 'default (All Repos/Zion)' };
+      }
+    }
+    return null;
+  }
+
   const cloudStorageDir = path.join(os.homedir(), 'Library', 'CloudStorage');
   if (!fs.existsSync(cloudStorageDir)) return null;
 
@@ -251,13 +289,16 @@ export function readZionUserSettings(): ZionUserSettings {
     };
   }
 
-  // 5. Fallback ~/Movies/Zion Camera Lab
+  // 5. Fallback ~/Movies/Zion Camera Lab (macOS) or %USERPROFILE%\Videos\Zion Camera Lab (Windows)
   const fallback = getDefaultFallbackWorkspaceRoot();
   return {
     ...merged,
     workspaceRoot: fallback,
     projectsRoot: fallback,
-    source: 'default (~/Movies/Zion Camera Lab)',
+    source:
+      process.platform === 'win32'
+        ? 'default (%USERPROFILE%\\Videos\\Zion Camera Lab)'
+        : 'default (~/Movies/Zion Camera Lab)',
     missingSavedRoot: null,
   };
 }

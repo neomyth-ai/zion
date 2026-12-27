@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 /**
- * M0.5 — Unified 4.1.0 Versioning, Hardened Runtime Signing & Dual DMG Pipeline Test
+ * M0.5 — Unified 4.2.0 Versioning, Hardened Runtime Signing & Dual DMG Pipeline Test
  *
  * Verifies:
- * 1. Version `4.1.0` matches across `package.json`, `macos/Info.plist`, UI badges, CLI (`--version`),
+ * 1. Version `4.2.0` matches across `package.json`, `macos/Info.plist`, UI badges, CLI (`--version`),
  *    and MCP (`initialize` `serverInfo.version`).
- * 2. `ZION_ENV=both` builds both Production (`Zion-4.1.0-macOS.dmg`, cream icon, `ai.neomyth.zion`)
- *    and Test (`Zion-4.1.0-Test-macOS.dmg`, orange icon, `ai.neomyth.zion.test`) bundles.
+ * 2. `ZION_ENV=both` builds both Production (`Zion-4.2.0-macOS.dmg`, cream icon, `ai.neomyth.zion`)
+ *    and Test (`Zion-4.2.0-Test-macOS.dmg`, orange icon, `ai.neomyth.zion.test`) bundles.
  * 3. Inside-out `codesign --verify --deep --strict` passes on both `.app` bundles, with Hardened Runtime
  *    (`flags=0x10000(runtime)`) enabled on `Contents/MacOS/Zion` and `Contents/MacOS/ZionAVEncoder`,
  *    and minimal documented entitlements (`com.apple.security.network.client` only).
@@ -28,10 +28,10 @@ function sha256(p) {
 
 // 1. Unified version check
 const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'));
-assert.equal(pkg.version, '4.1.0');
+assert.equal(pkg.version, '4.2.0');
 
 const plistRaw = fs.readFileSync(path.join(REPO_ROOT, 'macos', 'Info.plist'), 'utf8');
-assert.ok(plistRaw.includes('<string>4.1.0</string>'), 'macos/Info.plist must use 4.1.0');
+assert.ok(plistRaw.includes('<string>4.2.0</string>'), 'macos/Info.plist must use 4.2.0');
 assert.ok(!plistRaw.includes('2.0.0'), 'macos/Info.plist must not contain legacy 2.0.0');
 
 const appTsx = fs.readFileSync(path.join(REPO_ROOT, 'src', 'App.tsx'), 'utf8');
@@ -39,15 +39,15 @@ const hubTsx = fs.readFileSync(
   path.join(REPO_ROOT, 'src', 'components', 'ProjectHubScreen.tsx'),
   'utf8'
 );
-assert.ok(appTsx.includes('<span className="brand-tag">4.1.0</span>'));
-assert.ok(hubTsx.includes('<span className="hub-version-tag">4.1.0</span>'));
+assert.ok(appTsx.includes('<span className="brand-tag">4.2.0</span>'));
+assert.ok(hubTsx.includes('<span className="hub-version-tag">4.2.0</span>'));
 
 const cliVer = execFileSync(
   process.execPath,
   [path.join(REPO_ROOT, 'cli', 'zion.mjs'), '--version'],
   { encoding: 'utf8' }
 ).trim();
-assert.equal(cliVer, '4.1.0');
+assert.equal(cliVer, '4.2.0');
 
 // Check MCP initialize version
 const mcpVer = await new Promise((resolve, reject) => {
@@ -73,7 +73,7 @@ const mcpVer = await new Promise((resolve, reject) => {
     }) + '\n'
   );
 });
-assert.equal(mcpVer, '4.1.0');
+assert.equal(mcpVer, '4.2.0');
 
 // 2. Guardrail check: ZION_REQUIRE_NOTARISATION=1 must refuse un-notarised release when credentials missing
 const failCheck = spawnSync(
@@ -115,13 +115,13 @@ assert.ok(
   'Test target must explicitly skip notarisation'
 );
 
-const prodDmg = path.join(REPO_ROOT, 'Zion-4.1.0-macOS.dmg');
-const testDmg = path.join(REPO_ROOT, 'Zion-4.1.0-Test-macOS.dmg');
+const prodDmg = path.join(REPO_ROOT, 'Zion-4.2.0-macOS.dmg');
+const testDmg = path.join(REPO_ROOT, 'Zion-4.2.0-Test-macOS.dmg');
 const prodApp = path.join(REPO_ROOT, 'Zion.app');
 const testApp = path.join(REPO_ROOT, 'Zion Test.app');
 
-assert.ok(fs.existsSync(prodDmg), 'Production DMG Zion-4.1.0-macOS.dmg must exist');
-assert.ok(fs.existsSync(testDmg), 'Test DMG Zion-4.1.0-Test-macOS.dmg must exist');
+assert.ok(fs.existsSync(prodDmg), 'Production DMG Zion-4.2.0-macOS.dmg must exist');
+assert.ok(fs.existsSync(testDmg), 'Test DMG Zion-4.2.0-Test-macOS.dmg must exist');
 assert.ok(fs.existsSync(prodApp), 'Zion.app must exist');
 assert.ok(fs.existsSync(testApp), 'Zion Test.app must exist');
 
@@ -143,9 +143,9 @@ const readPlistKey = (plistPath, key) =>
     encoding: 'utf8',
   }).trim();
 
-assert.equal(readPlistKey(path.join(prodApp, 'Contents', 'Info.plist'), 'CFBundleShortVersionString'), '4.1.0');
+assert.equal(readPlistKey(path.join(prodApp, 'Contents', 'Info.plist'), 'CFBundleShortVersionString'), '4.2.0');
 assert.equal(readPlistKey(path.join(prodApp, 'Contents', 'Info.plist'), 'CFBundleIdentifier'), 'ai.neomyth.zion');
-assert.equal(readPlistKey(path.join(testApp, 'Contents', 'Info.plist'), 'CFBundleShortVersionString'), '4.1.0');
+assert.equal(readPlistKey(path.join(testApp, 'Contents', 'Info.plist'), 'CFBundleShortVersionString'), '4.2.0');
 assert.equal(readPlistKey(path.join(testApp, 'Contents', 'Info.plist'), 'CFBundleIdentifier'), 'ai.neomyth.zion.test');
 
 // 4. Verify inside-out codesign, Hardened Runtime flag, and minimal entitlements on both executables
@@ -182,5 +182,5 @@ for (const appDir of [prodApp, testApp]) {
 }
 
 console.log(
-  'PASS tests/m0_5_packaging.test.mjs — Unified 4.1.0 version, Hardened Runtime + minimal entitlements, and dual Production/Test DMG pipeline verified.'
+  'PASS tests/m0_5_packaging.test.mjs — Unified 4.2.0 version, Hardened Runtime + minimal entitlements, and dual Production/Test DMG pipeline verified.'
 );

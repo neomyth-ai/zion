@@ -25,17 +25,43 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT_ROOT = path.resolve(__dirname, '..');
 
 function expandTildePath(p) {
-  return path.resolve(String(p).trim().replace(/^~(?=$|\/)/, os.homedir()));
+  let s = String(p).trim();
+  if (process.platform === 'win32') {
+    s = s
+      .replace(/%USERPROFILE%/gi, os.homedir())
+      .replace(
+        /%LOCALAPPDATA%/gi,
+        process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+      );
+  }
+  return path.resolve(s.replace(/^~(?=$|[/\\])/, os.homedir()));
+}
+
+function getZionAppSupportDir() {
+  if (process.env.ZION_APP_SUPPORT_DIR && process.env.ZION_APP_SUPPORT_DIR.trim()) {
+    return path.resolve(process.env.ZION_APP_SUPPORT_DIR.trim());
+  }
+  if (process.platform === 'win32') {
+    return process.env.LOCALAPPDATA && process.env.LOCALAPPDATA.trim()
+      ? path.join(process.env.LOCALAPPDATA.trim(), 'Zion')
+      : path.join(os.homedir(), 'AppData', 'Local', 'Zion');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'Zion');
+  }
+  return path.join(
+    process.env.XDG_CONFIG_HOME && process.env.XDG_CONFIG_HOME.trim()
+      ? process.env.XDG_CONFIG_HOME.trim()
+      : path.join(os.homedir(), '.config'),
+    'Zion'
+  );
 }
 
 function resolveConfiguredWorkspaceRoot() {
   if (process.env.ZION_HOME && process.env.ZION_HOME.trim()) {
     return expandTildePath(process.env.ZION_HOME);
   }
-  const appSupport =
-    process.env.ZION_APP_SUPPORT_DIR && process.env.ZION_APP_SUPPORT_DIR.trim()
-      ? path.resolve(process.env.ZION_APP_SUPPORT_DIR.trim())
-      : path.join(os.homedir(), 'Library', 'Application Support', 'Zion');
+  const appSupport = getZionAppSupportDir();
   for (const fn of ['config.json', 'settings.json']) {
     const cfgFile = path.join(appSupport, fn);
     if (fs.existsSync(cfgFile)) {
@@ -114,28 +140,33 @@ function getLocalZionApiToken() {
   }
   return fresh;
 }
-const ENRICHED_PATH = `/opt/homebrew/bin:/usr/local/bin:${
-  process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'
-}`;
+const ENRICHED_PATH =
+  process.platform === 'win32'
+    ? process.env.PATH || ''
+    : `/opt/homebrew/bin:/usr/local/bin:${
+        process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'
+      }`;
 const NODE_BIN = fs.existsSync(process.execPath)
   ? process.execPath
+  : process.platform === 'win32'
+  ? [
+      path.resolve(SCRIPT_ROOT, '..', '..', 'runtime', 'node.exe'),
+      path.resolve(SCRIPT_ROOT, 'runtime', 'node.exe'),
+      'C:\\Program Files\\nodejs\\node.exe',
+    ].find((p) => fs.existsSync(p)) || 'node.exe'
   : fs.existsSync('/opt/homebrew/bin/node')
   ? '/opt/homebrew/bin/node'
   : fs.existsSync('/usr/local/bin/node')
   ? '/usr/local/bin/node'
   : 'node';
-const NPM_BIN = fs.existsSync('/usr/local/bin/npm')
-  ? '/usr/local/bin/npm'
-  : fs.existsSync('/opt/homebrew/bin/npm')
-  ? '/opt/homebrew/bin/npm'
-  : 'npm';
-
-function getZionAppSupportDir() {
-  if (process.env.ZION_APP_SUPPORT_DIR && process.env.ZION_APP_SUPPORT_DIR.trim()) {
-    return path.resolve(process.env.ZION_APP_SUPPORT_DIR.trim());
-  }
-  return path.join(os.homedir(), 'Library', 'Application Support', 'Zion');
-}
+const NPM_BIN =
+  process.platform === 'win32'
+    ? 'npm.cmd'
+    : fs.existsSync('/usr/local/bin/npm')
+    ? '/usr/local/bin/npm'
+    : fs.existsSync('/opt/homebrew/bin/npm')
+    ? '/opt/homebrew/bin/npm'
+    : 'npm';
 
 function resolveStandaloneServerBundle() {
   let rtDir = '';
@@ -150,8 +181,15 @@ function resolveStandaloneServerBundle() {
   const candidates = [
     path.join(PROJECT_ROOT, 'dist-server', 'server.mjs'),
     path.join(SCRIPT_ROOT, 'dist-server', 'server.mjs'),
+    path.join(SCRIPT_ROOT, 'server.mjs'),
     rtDir ? path.join(rtDir, 'app', 'server.mjs') : '',
     path.join(getZionAppSupportDir(), 'server.mjs'),
+    process.platform === 'win32' && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Zion', 'resources', 'app', 'server.mjs')
+      : '',
+    process.platform === 'win32' && process.env.ProgramFiles
+      ? path.join(process.env.ProgramFiles, 'Zion', 'resources', 'app', 'server.mjs')
+      : '',
     '/Applications/Zion.app/Contents/Resources/app/server.mjs',
     path.join(os.homedir(), 'Applications', 'Zion.app', 'Contents', 'Resources', 'app', 'server.mjs'),
     path.join(PROJECT_ROOT, 'Zion.app', 'Contents', 'Resources', 'app', 'server.mjs'),
@@ -185,6 +223,7 @@ async function ensureServer() {
         cwd: PROJECT_ROOT,
         detached: true,
         stdio: 'ignore',
+        windowsHide: true,
         env: {
           ...process.env,
           PATH: ENRICHED_PATH,
@@ -196,6 +235,8 @@ async function ensureServer() {
         cwd: PROJECT_ROOT,
         detached: true,
         stdio: 'ignore',
+        windowsHide: true,
+        shell: process.platform === 'win32',
         env: {
           ...process.env,
           PATH: ENRICHED_PATH,
@@ -239,12 +280,12 @@ async function main() {
   const [, , cmd, ...rest] = process.argv;
 
   if (cmd === '--version' || cmd === '-v' || cmd === 'version') {
-    console.log('4.1.0');
+    console.log('4.2.0');
     return;
   }
 
   if (!cmd || cmd === '--help' || cmd === 'help') {
-    console.log(`Zion 4.1.0 — 3D Camera Lab CLI
+    console.log(`Zion 4.2.0 — 3D Camera Lab CLI
 Commands:
   settings [--projects-root <dir>]                Read or set user projects root (default ~/Movies/Zion Projects)
   connect-agent                                   Register portable Zion MCP server into Claude Desktop
@@ -311,36 +352,51 @@ Commands:
     const destCli = path.join(cliDestDir, 'zion.mjs');
     if (path.resolve(srcCli) !== path.resolve(destCli)) {
       fs.copyFileSync(srcCli, destCli);
-      fs.chmodSync(destCli, 0o755);
+      if (process.platform !== 'win32') fs.chmodSync(destCli, 0o755);
     }
+
+    const winResRoot =
+      process.platform === 'win32' && process.env.LOCALAPPDATA
+        ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Zion', 'resources', 'app')
+        : '';
 
     const candidateMcp = [
       path.join(PROJECT_ROOT, 'mcp', 'zion-mcp-server.mjs'),
+      path.join(SCRIPT_ROOT, 'mcp', 'zion-mcp-server.mjs'),
+      winResRoot ? path.join(winResRoot, 'mcp', 'zion-mcp-server.mjs') : '',
       '/Applications/Zion.app/Contents/Resources/app/mcp/zion-mcp-server.mjs',
       path.join(mcpDestDir, 'zion-mcp-server.mjs'),
-    ].find((p) => fs.existsSync(p));
+    ]
+      .filter(Boolean)
+      .find((p) => fs.existsSync(p));
     const destMcp = path.join(mcpDestDir, 'zion-mcp-server.mjs');
     if (candidateMcp && path.resolve(candidateMcp) !== path.resolve(destMcp)) {
       fs.copyFileSync(candidateMcp, destMcp);
-      fs.chmodSync(destMcp, 0o755);
+      if (process.platform !== 'win32') fs.chmodSync(destMcp, 0o755);
     }
 
     const candidateCrowd = [
       path.join(PROJECT_ROOT, 'src', 'shared', 'crowdVariance.mjs'),
+      path.join(SCRIPT_ROOT, 'src', 'shared', 'crowdVariance.mjs'),
+      winResRoot ? path.join(winResRoot, 'src', 'shared', 'crowdVariance.mjs') : '',
+      '/Applications/Zion.app/Contents/Resources/app/src', 'shared',
       '/Applications/Zion.app/Contents/Resources/app/src/shared/crowdVariance.mjs',
       path.join(sharedDestDir, 'crowdVariance.mjs'),
-    ].find((p) => fs.existsSync(p));
+    ]
+      .filter((p) => typeof p === 'string' && p.endsWith('.mjs'))
+      .find((p) => fs.existsSync(p));
     const destCrowd = path.join(sharedDestDir, 'crowdVariance.mjs');
     if (candidateCrowd && path.resolve(candidateCrowd) !== path.resolve(destCrowd)) {
       fs.copyFileSync(candidateCrowd, destCrowd);
     }
 
-    const claudeDir = path.join(
-      os.homedir(),
-      'Library',
-      'Application Support',
-      'Claude'
-    );
+    const claudeDir =
+      process.platform === 'win32'
+        ? path.join(
+            process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'),
+            'Claude'
+          )
+        : path.join(os.homedir(), 'Library', 'Application Support', 'Claude');
     fs.mkdirSync(claudeDir, { recursive: true });
     const claudeCfgPath = path.join(claudeDir, 'claude_desktop_config.json');
     let cfg = {};

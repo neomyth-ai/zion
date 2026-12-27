@@ -20,7 +20,7 @@ Core rule: **Previz decides where the camera is and where people stand. Prompts 
 
 ## 1. Native `zion` MCP Tools (Preferred)
 1. `zion_get_catalog_and_state` — Inspect live 3D scene state, active project/bin, and catalog enums.
-2. `zion_manage_projects` — Create, edit, trash (`delete_project`), and organize productions in the active Zion workspace (`All Repos/Zion` or configured `workspaceRoot`).
+2. `zion_manage_projects` — Create, edit, trash (`delete_project`), organize productions, inspect human-edited shots (`list_shots`), reload any saved 3D shot onto the live stage (`load_shot`), and tidy legacy loose files (`tidy_folder`) in the active Zion workspace. Every exported shot automatically stores its lossless editable 3D scene in `00_3D_Shots/<ShotName>.zion.json` with non-destructive `_revisions/` history.
 3. `zion_build_environment` — Build up to `320m+` sets from presets, location images, 18 modular primitives/VFX/mirrors, `atmosphere`, and animated `lights`.
 4. `zion_place_characters` — Place 3D actors, image cutouts, or rigged `.glb` models with `performance`, `life`, `group`/`crowdVariance`, `motionPath`, and `actionTrack`.
 5. `zion_animate_objects_and_lights` — Update `objectAnimations`, `attachments`, `lights`, and `atmosphere` mid-scene.

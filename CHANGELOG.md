@@ -2,6 +2,17 @@
 
 All notable changes to **Zion** (`zion-camera-lab`) are documented in this file.
 
+## [4.2.0] — 2026-12-27
+
+### Added
+- **Native Windows 10 & Windows 11 Edition (`x64` & `ARM64`):**
+  - Featherlight native Rust desktop app (`Zion.exe`) powered by **Microsoft Edge WebView2 Direct3D11** hardware WebGL 2.0 rendering, Windows 11 Immersive Dark Titlebar (`DWMWA_USE_IMMERSIVE_DARK_MODE`), Per-Monitor-V2 HiDPI scaling, and System Tray quick-actions (*Open Workspace Folder*, *Connect Claude Desktop MCP*, *Check for Updates*).
+  - **EcoQoS Zero-Drain Idle Architecture:** Automatic Windows 11 Efficiency Mode (`PROCESS_POWER_THROTTLING_EXECUTION_SPEED`) + `K32EmptyWorkingSet` RAM trimming when unfocused or minimized (`0.0%` idle CPU drain), and Win32 Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) zero-console (`CREATE_NO_WINDOW`) server management guaranteeing zero orphan background processes.
+  - **Licence-Clean Microsoft Media Foundation H.264 Hardware Encoder (`ZionAVEncoder.exe`):** Hardware-accelerated `IMFSinkWriter` + `IMFSourceReader` (`MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` for NVIDIA NVENC, Intel QuickSync, and AMD AMF with automatic inbox Microsoft H.264 MFT fallback), deterministic ISO BMFF header normalization, HUD-badged animatic assembly, and non-destructive **Windows Recycle Bin** (`SHFileOperationW` `FOF_ALLOWUNDO` + `$Recycle.Bin` Put-Back) project deletion.
+  - **Zero-Prerequisite Inno Setup Installer & Portable Bundles:** `Zion-Setup-4.2.0-Windows-x64.exe`, `Zion-4.2.0-Windows-x64-Portable.zip`, and `Zion-4.2.0-Windows-arm64-Portable.zip` with bundled portable Node 20 runtime, native `zion.exe` CLI / `--mcp` wrapper, and headless Microsoft Edge Direct3D11 background render fallback.
+- **Bi-Directional Agent ↔ Director Shot Editing & Clean Shot-Package Organization:**
+  - Live **Scene Shot Strip** (`SceneShotStrip.tsx`), **3D Lighting & Atmosphere Studio** (`LightingStudioPanel.tsx`), optical aperture/rack-focus/Dutch-roll keyframe editing (`Pin Edits → Mark`), non-destructive `00_3D_Shots/<ShotName>.zion.json` + `_revisions/` history, grouped Shot Cards + 1-click **Tidy Loose Files** in Production Explorer, full 3D Mouse/Trackpad Move (`Shift+Drag` / `Right-Drag`), Orbit (`Alt+Drag`), and Dolly (`Scroll`), and MCP `list_shots` / `load_shot` / `tidy_folder` actions.
+
 ## [4.1.0] — 2026-12-22
 
 ### Added

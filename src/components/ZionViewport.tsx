@@ -63,6 +63,7 @@ import {
 import {
   computeTimelineSpans,
   evaluateChoreographyAtTime,
+  resolveKeyframeEuler,
 } from '../three/choreography';
 import {
   buildChoreographyPathGroup,
@@ -235,6 +236,7 @@ interface ZionViewportProps {
   onTogglePlayHotkey: () => void;
   onToggleViewModeHotkey: () => void;
   onBreakTimelineToManualFly: () => void;
+  dragToolMode?: 'look' | 'move' | 'orbit';
   isSuspended?: boolean;
 }
 
@@ -342,6 +344,7 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
       onTogglePlayHotkey,
       onToggleViewModeHotkey,
       onBreakTimelineToManualFly,
+      dragToolMode = 'look',
     },
     ref
   ) => {
@@ -449,6 +452,8 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
     onToggleViewRef.current = onToggleViewModeHotkey;
     const onBreakManualRef = useRef(onBreakTimelineToManualFly);
     onBreakManualRef.current = onBreakTimelineToManualFly;
+    const dragToolModeRef = useRef(dragToolMode);
+    dragToolModeRef.current = dragToolMode;
 
     const setStageHelperGizmosVisible = (visible: boolean) => {
       const contentGroup = contentGroupRef.current;
@@ -855,6 +860,7 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
             roll: Math.round(pose.roll * 100) / 100,
             focalLengthMm: Math.round(pose.focalLengthMm * 10) / 10,
             targetActorId: ctrl.desired.targetActorId,
+            aimWorldPoint: null,
             framingOffsetYaw: Math.round(ctrl.framingOffsetYaw * 100) / 100,
             framingOffsetPitch: Math.round(ctrl.framingOffsetPitch * 100) / 100,
             staySec,
@@ -877,6 +883,7 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
           roll: Math.round(ctrl.desired.roll * 100) / 100,
           focalLengthMm: Math.round(ctrl.currentFocalMm * 10) / 10,
           targetActorId: ctrl.desired.targetActorId,
+          aimWorldPoint: null,
           framingOffsetYaw: Math.round(ctrl.framingOffsetYaw * 100) / 100,
           framingOffsetPitch: Math.round(ctrl.framingOffsetPitch * 100) / 100,
           staySec,
@@ -1283,11 +1290,16 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
       snapCameraToKeyframe: (kf) => {
         const ctrl = controllerRef.current;
         if (!ctrl) return;
+        const resolvedEuler = resolveKeyframeEuler(
+          kf,
+          new THREE.Vector3(...kf.position),
+          actorsRef.current
+        );
         ctrl.snapTo({
           position: [...kf.position],
-          yaw: kf.yaw,
-          pitch: kf.pitch,
-          roll: kf.roll,
+          yaw: resolvedEuler.yaw,
+          pitch: resolvedEuler.pitch,
+          roll: resolvedEuler.roll,
           focalLengthMm: kf.focalLengthMm,
           targetActorId: kf.targetActorId,
         });
@@ -2092,6 +2104,12 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
             shotCtrl.desired.roll = pose.roll;
             shotCtrl.currentFocalMm = pose.focalLengthMm;
             shotCtrl.desired.focalLengthMm = pose.focalLengthMm;
+            // Sync active keyframe aim lock so breaking into manual camera move holds this exact framing!
+            const activeKf =
+              kfs.find((x) => x.id === pose.activeKeyframeId) ?? kfs[0] ?? null;
+            shotCtrl.desired.targetActorId = activeKf?.targetActorId ?? null;
+            shotCtrl.framingOffsetYaw = activeKf?.framingOffsetYaw ?? 0;
+            shotCtrl.framingOffsetPitch = activeKf?.framingOffsetPitch ?? 0;
 
             const refActor = dynamicActors[0] ?? null;
             const dist = refActor
@@ -2256,8 +2274,31 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
 
       const isTypingTarget = (el: EventTarget | null) => {
         if (!(el instanceof HTMLElement)) return false;
+        if (el.isContentEditable) return true;
         const tag = el.tagName;
-        return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+        if (tag === 'TEXTAREA') return true;
+        if (tag === 'INPUT') {
+          // NEVER block WASD/QE camera flight when focus is on a range slider, checkbox, radio, color swatch, or button!
+          const inputType = ((el as HTMLInputElement).type || 'text').toLowerCase();
+          return (
+            inputType === 'text' ||
+            inputType === 'search' ||
+            inputType === 'number' ||
+            inputType === 'email' ||
+            inputType === 'password' ||
+            inputType === 'url' ||
+            inputType === 'tel'
+          );
+        }
+        return false;
+      };
+
+      const breakTimelineNowIfNeeded = () => {
+        if (viewModeRef.current === 'shot' && timelineActiveRef.current) {
+          timelineActiveRef.current = false;
+          isPlayingRef.current = false;
+          onBreakManualRef.current();
+        }
       };
 
       const activeController = () =>
@@ -2273,6 +2314,10 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
         'KeyC',
         'KeyZ',
         'KeyX',
+        'ArrowUp',
+        'ArrowDown',
+        'ArrowLeft',
+        'ArrowRight',
       ]);
 
       const handleKeyDown = (e: KeyboardEvent) => {
@@ -2356,8 +2401,14 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
           e.preventDefault();
         }
 
-        if (flightKeys.has(e.code) && viewModeRef.current === 'shot' && timelineActiveRef.current) {
-          onBreakManualRef.current();
+        if (flightKeys.has(e.code)) {
+          if (
+            document.activeElement instanceof HTMLElement &&
+            !isTypingTarget(document.activeElement)
+          ) {
+            document.activeElement.blur();
+          }
+          breakTimelineNowIfNeeded();
         }
 
         activeController().setKey(e.code, true);
@@ -2374,15 +2425,23 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
       };
 
       let dragDist = 0;
+      let dragButton = 0;
       let lastMouseX = 0;
       let lastMouseY = 0;
       const raycaster = new THREE.Raycaster();
       const ndc = new THREE.Vector2();
 
       const onMouseDown = (e: MouseEvent) => {
+        if (
+          document.activeElement instanceof HTMLElement &&
+          document.activeElement !== document.body
+        ) {
+          document.activeElement.blur();
+        }
         if (document.pointerLockElement === renderer.domElement) return;
-        if (e.button === 0 || e.button === 2) {
+        if (e.button === 0 || e.button === 1 || e.button === 2) {
           isDragging = true;
+          dragButton = e.button;
           dragDist = 0;
           lastMouseX = e.clientX;
           lastMouseY = e.clientY;
@@ -2393,9 +2452,7 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
       const onMouseMove = (e: MouseEvent) => {
         const ctrl = activeController();
         if (document.pointerLockElement === renderer.domElement) {
-          if (viewModeRef.current === 'shot' && timelineActiveRef.current) {
-            onBreakManualRef.current();
-          }
+          breakTimelineNowIfNeeded();
           ctrl.addLookDelta(e.movementX, e.movementY, rigRef.current.lookSensitivity);
           return;
         }
@@ -2405,10 +2462,32 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
         lastMouseX = e.clientX;
         lastMouseY = e.clientY;
         dragDist += Math.hypot(dx, dy);
-        if (dragDist > 3 && viewModeRef.current === 'shot' && timelineActiveRef.current) {
-          onBreakManualRef.current();
+        if (dragDist > 2) {
+          breakTimelineNowIfNeeded();
         }
-        ctrl.addLookDelta(dx, dy, rigRef.current.lookSensitivity);
+
+        const mode = dragToolModeRef.current;
+        const wantTruckMove =
+          dragButton === 1 ||
+          dragButton === 2 ||
+          e.shiftKey ||
+          (dragButton === 0 && mode === 'move');
+        const wantOrbit =
+          !wantTruckMove &&
+          (e.altKey || (dragButton === 0 && mode === 'orbit'));
+
+        if (wantTruckMove) {
+          ctrl.addPanTruckDelta(dx, dy, rigRef.current.moveSpeed);
+        } else if (wantOrbit) {
+          ctrl.addOrbitDelta(
+            dx,
+            dy,
+            actorsRef.current,
+            rigRef.current.lookSensitivity
+          );
+        } else {
+          ctrl.addLookDelta(dx, dy, rigRef.current.lookSensitivity);
+        }
       };
 
       const onMouseUp = (e: MouseEvent) => {
@@ -2418,11 +2497,13 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
         if (
           e.button === 0 &&
           dragDist < 6 &&
-          document.pointerLockElement !== renderer.domElement
+          document.pointerLockElement !== renderer.domElement &&
+          !(e.target instanceof HTMLElement && e.target.closest('button'))
         ) {
           const rect = renderer.domElement.getBoundingClientRect();
           ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
           ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          if (Math.abs(ndc.x) > 1 || Math.abs(ndc.y) > 1) return;
           const activeCam =
             viewModeRef.current === 'director' ? directorCamera : shotCamera;
           raycaster.setFromCamera(ndc, activeCam);
@@ -2480,19 +2561,40 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
 
       const onWheel = (e: WheelEvent) => {
         e.preventDefault();
-        if (viewModeRef.current === 'shot') {
-          if (timelineActiveRef.current) onBreakManualRef.current();
-          const step = e.deltaY > 0 ? -2 : 2;
-          const nextMm = shotCtrl.adjustFocalLength(step);
-          onFocalSyncRef.current(Math.round(nextMm));
+        const ctrl = activeController();
+        if (e.altKey || e.metaKey || e.ctrlKey) {
+          if (viewModeRef.current === 'shot') {
+            breakTimelineNowIfNeeded();
+            const step = e.deltaY > 0 ? -2 : 2;
+            const nextMm = shotCtrl.adjustFocalLength(step);
+            onFocalSyncRef.current(Math.round(nextMm));
+          } else {
+            directorCtrl.adjustFocalLength(e.deltaY > 0 ? -2 : 2);
+          }
+          return;
+        }
+
+        breakTimelineNowIfNeeded();
+        const speedMult = e.shiftKey ? 2.4 : 1.0;
+        if (Math.abs(e.deltaX) > Math.abs(e.deltaY) * 1.15) {
+          ctrl.addPanTruckDelta(
+            -e.deltaX * 0.55 * speedMult,
+            0,
+            rigRef.current.moveSpeed
+          );
         } else {
-          directorCtrl.adjustFocalLength(e.deltaY > 0 ? -2 : 2);
+          const dollyMeters =
+            THREE.MathUtils.clamp(-e.deltaY * 0.012, -1.6, 1.6) *
+            Math.max(0.7, rigRef.current.moveSpeed * 0.32) *
+            speedMult;
+          ctrl.addDollyDelta(dollyMeters);
         }
       };
 
       const onContextMenu = (e: MouseEvent) => e.preventDefault();
 
       const dom = renderer.domElement;
+      const bayEl: HTMLElement = bayRef.current ?? dom;
       const onPointerLockChange = () => wakeRenderLoop(2);
       document.addEventListener('visibilitychange', handleVisibilityChange);
       document.addEventListener('pointerlockchange', onPointerLockChange);
@@ -2501,10 +2603,10 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
       window.addEventListener('blur', handleBlur);
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
-      dom.addEventListener('mousedown', onMouseDown);
-      dom.addEventListener('dblclick', onDoubleClick);
-      dom.addEventListener('wheel', onWheel, { passive: false });
-      dom.addEventListener('contextmenu', onContextMenu);
+      bayEl.addEventListener('mousedown', onMouseDown);
+      bayEl.addEventListener('dblclick', onDoubleClick);
+      bayEl.addEventListener('wheel', onWheel, { passive: false });
+      bayEl.addEventListener('contextmenu', onContextMenu);
 
       return () => {
         cancelAnimationFrame(rafId);
@@ -2518,10 +2620,10 @@ export const ZionViewport = forwardRef<ZionViewportHandle, ZionViewportProps>(
         window.removeEventListener('blur', handleBlur);
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
-        dom.removeEventListener('mousedown', onMouseDown);
-        dom.removeEventListener('dblclick', onDoubleClick);
-        dom.removeEventListener('wheel', onWheel);
-        dom.removeEventListener('contextmenu', onContextMenu);
+        bayEl.removeEventListener('mousedown', onMouseDown);
+        bayEl.removeEventListener('dblclick', onDoubleClick);
+        bayEl.removeEventListener('wheel', onWheel);
+        bayEl.removeEventListener('contextmenu', onContextMenu);
         disposeThreeGroupChildren(lightGroup);
         disposeThreeGroupChildren(customLightsGroup);
         disposeThreeGroupChildren(floorGroup);

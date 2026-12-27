@@ -19,6 +19,65 @@ export function resolveZionAvEncoderBinary(): string {
     return path.resolve(envOverride);
   }
 
+  if (process.platform === 'win32') {
+    const winCandidates = [
+      // Packaged Windows app: server.mjs is at <InstallDir>\resources\app\server.mjs -> ..\..\ZionAVEncoder.exe
+      path.resolve(__dirname, '..', '..', 'ZionAVEncoder.exe'),
+      path.resolve(__dirname, '..', 'ZionAVEncoder.exe'),
+      path.resolve(__dirname, 'ZionAVEncoder.exe'),
+      path.resolve(__dirname, '..', 'dist-server', 'ZionAVEncoder.exe'),
+      path.resolve(process.cwd(), 'dist-server', 'ZionAVEncoder.exe'),
+      path.resolve(
+        __dirname,
+        '..',
+        'windows',
+        'target',
+        'x86_64-pc-windows-msvc',
+        'release',
+        'ZionAVEncoder.exe'
+      ),
+      path.resolve(
+        __dirname,
+        '..',
+        'windows',
+        'target',
+        'aarch64-pc-windows-msvc',
+        'release',
+        'ZionAVEncoder.exe'
+      ),
+      path.resolve(__dirname, '..', 'windows', 'target', 'release', 'ZionAVEncoder.exe'),
+      path.resolve(
+        process.cwd(),
+        'windows',
+        'target',
+        'x86_64-pc-windows-msvc',
+        'release',
+        'ZionAVEncoder.exe'
+      ),
+      path.resolve(
+        process.cwd(),
+        'windows',
+        'target',
+        'aarch64-pc-windows-msvc',
+        'release',
+        'ZionAVEncoder.exe'
+      ),
+      path.resolve(process.cwd(), 'windows', 'target', 'release', 'ZionAVEncoder.exe'),
+      process.env.LOCALAPPDATA
+        ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Zion', 'ZionAVEncoder.exe')
+        : '',
+    ].filter(Boolean);
+
+    for (const candidate of winCandidates) {
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    throw new Error(
+      'ZionAVEncoder.exe binary not found (build windows/ target or set ZION_AV_ENCODER_BIN)'
+    );
+  }
+
   const candidates = [
     // Packaged macOS app: server.mjs is at Contents/Resources/app/server.mjs -> ../../MacOS/ZionAVEncoder
     path.resolve(__dirname, '..', '..', 'MacOS', 'ZionAVEncoder'),
@@ -128,7 +187,10 @@ export function spawnZionAvEncodeFromStream(params: {
   ];
 
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(bin, args, {
+      stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => {
@@ -197,7 +259,10 @@ export function runZionAvConcat(params: {
   ];
 
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(bin, args, {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => {

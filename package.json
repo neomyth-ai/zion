@@ -1,6 +1,6 @@
 {
   "name": "zion-camera-lab",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -9,16 +9,17 @@
   "type": "module",
   "scripts": {
     "setup": "zsh ./scripts/setup.sh",
-    "dev": "NODE_OPTIONS='--preserve-symlinks' vite --port 5179",
-    "build:encoder": "/usr/bin/swiftc -O -target arm64-apple-macos13.0 macos/ZionAVEncoder.swift -framework Foundation -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework CoreGraphics -framework ImageIO -o dist-server/ZionAVEncoder",
-    "build:server": "mkdir -p dist-server && npm run build:encoder && node --preserve-symlinks -e 'require(\"esbuild\").buildSync({entryPoints:[\"server/standaloneServer.ts\"],bundle:true,platform:\"node\",format:\"esm\",target:\"node20\",outfile:\"dist-server/server.mjs\"})'",
-    "build": "NODE_OPTIONS='--preserve-symlinks' tsc -b && NODE_OPTIONS='--preserve-symlinks' vite build && npm run build:server",
+    "dev": "node --preserve-symlinks ./node_modules/vite/bin/vite.js --port 5179",
+    "build:encoder": "node ./scripts/build-cross-platform.mjs encoder",
+    "build:server": "node ./scripts/build-cross-platform.mjs server",
+    "build:web": "node ./scripts/build-cross-platform.mjs web",
+    "build": "node ./scripts/build-cross-platform.mjs all",
     "start": "node ./dist-server/server.mjs",
     "icons": "zsh ./scripts/generate-icns.sh",
     "build:dmg": "zsh ./scripts/build-macos-dmg.sh",
     "build:dmg:test": "ZION_ENV=test zsh ./scripts/build-macos-dmg.sh",
     "build:dmg:all": "ZION_ENV=both zsh ./scripts/build-macos-dmg.sh",
-    "preview": "NODE_OPTIONS='--preserve-symlinks' vite preview --port 5179",
+    "preview": "node --preserve-symlinks ./node_modules/vite/bin/vite.js preview --port 5179",
     "zion": "node ./cli/zion.mjs",
     "mcp": "node ./mcp/zion-mcp-server.mjs",
     "test": "node ./tests/run_all_p0.mjs"

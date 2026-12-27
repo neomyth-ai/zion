@@ -17,6 +17,23 @@ import {
   writeZionUserSettings,
 } from './zionSettings';
 import { movePathToMacOsTrash } from './avEncoderBridge';
+import type { SavedShotSceneSidecar } from '../src/types/project';
+import {
+  computeShotDurationFromScene,
+  isPathInsideActiveProjectsRoot,
+  isRecognizedShotPackageFolder,
+  listShotRevisions,
+  packageSingleMp4IntoShotFolder,
+  persistEditableShotScene,
+  readExistingEditableShotScene,
+  restoreShotRevision,
+  sanitizeShotSlug,
+  SHOT_QC_DIR,
+  SHOT_REVISIONS_DIR,
+  SHOT_SCENES_DIR,
+  summarizeShotLenses,
+  tidyLooseFilesInBin,
+} from './shotPackageStore';
 
 interface ProjectMetaDisk {
   schemaVersion?: string;
@@ -38,6 +55,7 @@ interface FolderNodeDisk {
   isNotGood: boolean;
   directTakeCount: number;
   totalTakeCount: number;
+  looseLegacyFileCount?: number;
   children: FolderNodeDisk[];
 }
 
@@ -166,8 +184,19 @@ export function zionProjectManagerPlugin(): Plugin {
       const children: FolderNodeDisk[] = [];
       let directTakes = 0;
 
-      const subDirs = entries
-        .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      const isFolderNotGood = relPath
+        .split('/')
+        .some((seg) => seg.toUpperCase() === 'NOT GOOD');
+
+      const allSubDirs = entries
+        .filter(
+          (e) =>
+            e.isDirectory() &&
+            !e.name.startsWith('.') &&
+            e.name !== SHOT_SCENES_DIR &&
+            e.name !== SHOT_REVISIONS_DIR &&
+            e.name !== SHOT_QC_DIR
+        )
         .sort((a, b) => {
           // Keep NOT GOOD at the bottom of its parent folder for clean visual scanning
           const aNg = a.name.toUpperCase() === 'NOT GOOD' ? 1 : 0;
@@ -176,19 +205,269 @@ export function zionProjectManagerPlugin(): Plugin {
           return a.name.localeCompare(b.name, undefined, { numeric: true });
         });
 
-      for (const d of subDirs) {
-        folderCount++;
+      const seenShotSlugsInBin = new Set<string>();
+
+      for (const d of allSubDirs) {
+        const subDirAbs = path.join(dirAbs, d.name);
         const childRel = relPath ? `${relPath}/${d.name}` : d.name;
-        children.push(walkFolder(path.join(dirAbs, d.name), childRel));
+
+        // 1. Unified Shot Package Folder (<Bin>/<ShotName>/): treat as ONE clean Shot in this bin!
+        if (isRecognizedShotPackageFolder(subDirAbs)) {
+          directTakes++;
+          seenShotSlugsInBin.add(d.name);
+
+          let manifestObj: Record<string, unknown> | null = null;
+          let manifestFileName: string | null = null;
+          for (const mf of ['zion_clip.json', 'happywan_clip.json', 'shot_package.json']) {
+            const mp = path.join(subDirAbs, mf);
+            if (fs.existsSync(mp)) {
+              manifestFileName = mf;
+              try {
+                manifestObj = JSON.parse(fs.readFileSync(mp, 'utf8'));
+              } catch {
+                manifestObj = null;
+              }
+              break;
+            }
+          }
+
+          const dedicatedSceneAbs = path.join(
+            dirAbs,
+            SHOT_SCENES_DIR,
+            `${d.name}.zion.json`
+          );
+          const hasDedicatedScene = fs.existsSync(dedicatedSceneAbs);
+          const embeddedScene =
+            manifestObj?.editableScene &&
+            typeof manifestObj.editableScene === 'object'
+              ? (manifestObj.editableScene as Partial<SavedShotSceneSidecar>)
+              : null;
+          const loadedScene =
+            readExistingEditableShotScene(dirAbs, d.name) || embeddedScene;
+
+          const subFiles = fs
+            .readdirSync(subDirAbs, { withFileTypes: true })
+            .filter((x) => x.isFile() && x.name.toLowerCase().endsWith('.mp4'))
+            .map((x) => x.name)
+            .sort();
+
+          const passOrder: Record<string, number> = {
+            clay: 0,
+            depth: 1,
+            lineart: 2,
+            skeleton: 3,
+            normal: 4,
+            unknown: 5,
+          };
+          const availablePasses = subFiles
+            .map((fn) => {
+              const fAbs = path.join(subDirAbs, fn);
+              const fRel = `${childRel}/${fn}`;
+              const st = fs.statSync(fAbs);
+              let p:
+                | 'clay'
+                | 'depth'
+                | 'normal'
+                | 'lineart'
+                | 'skeleton'
+                | 'unknown' = 'unknown';
+              if (/depth/i.test(fn)) p = 'depth';
+              else if (/clay/i.test(fn)) p = 'clay';
+              else if (/lineart/i.test(fn)) p = 'lineart';
+              else if (/skeleton/i.test(fn)) p = 'skeleton';
+              else if (/normal/i.test(fn)) p = 'normal';
+              return {
+                pass: p,
+                mp4RelPath: fRel,
+                mp4AbsPath: fAbs,
+                mediaUrl: `/api/projects/media?projectId=${encodeURIComponent(
+                  projectId
+                )}&relPath=${encodeURIComponent(fRel)}`,
+                sizeBytes: st.size,
+                mtimeIso: st.mtime.toISOString(),
+                birthtimeIso: st.birthtime.toISOString(),
+              };
+            })
+            .sort((a, b) => (passOrder[a.pass] ?? 9) - (passOrder[b.pass] ?? 9));
+
+          const primaryVideo = availablePasses[0] ?? null;
+          const totalBytes = availablePasses.reduce((s, x) => s + x.sizeBytes, 0);
+          const promptAbs = path.join(subDirAbs, 'prompt.txt');
+          const hasPrompt = fs.existsSync(promptAbs);
+          const promptText = hasPrompt
+            ? fs.readFileSync(promptAbs, 'utf8').trim()
+            : typeof manifestObj?.prompt === 'string'
+            ? String(manifestObj.prompt).trim()
+            : null;
+
+          const sceneRelPath = hasDedicatedScene
+            ? relPath
+              ? `${relPath}/${SHOT_SCENES_DIR}/${d.name}.zion.json`
+              : `${SHOT_SCENES_DIR}/${d.name}.zion.json`
+            : embeddedScene && manifestFileName
+            ? `${childRel}/${manifestFileName}`
+            : null;
+
+          const revisionsCount = listShotRevisions({
+            binDirAbs: dirAbs,
+            shotName: d.name,
+          }).length;
+
+          const statusKey = primaryVideo ? primaryVideo.mp4RelPath : childRel;
+          const status = isFolderNotGood
+            ? 'not_good'
+            : takeStatuses[childRel] ??
+              takeStatuses[statusKey] ??
+              'unreviewed';
+
+          const folderStat = fs.statSync(subDirAbs);
+          const createdIso =
+            primaryVideo?.birthtimeIso || folderStat.birthtime.toISOString();
+          const updatedIso =
+            loadedScene?.savedAt ||
+            (typeof manifestObj?.updatedAt === 'string'
+              ? manifestObj.updatedAt
+              : primaryVideo?.mtimeIso || folderStat.mtime.toISOString());
+
+          takes.push({
+            id: primaryVideo ? primaryVideo.mp4RelPath : childRel,
+            baseName: d.name,
+            displayName: d.name,
+            shotName: d.name,
+            isShotPackage: true,
+            shotPackageRelPath: childRel,
+            hasVideo: Boolean(primaryVideo),
+            pass: primaryVideo ? primaryVideo.pass : 'clay',
+            availablePasses: availablePasses.map(
+              ({ pass: p, mp4RelPath: r, mediaUrl: u, sizeBytes: sz }) => ({
+                pass: p,
+                mp4RelPath: r,
+                mediaUrl: u,
+                sizeBytes: sz,
+              })
+            ),
+            fps:
+              Number(manifestObj?.fps) ||
+              Number(loadedScene?.exportFps) ||
+              24,
+            folderRelPath: relPath,
+            mp4RelPath: primaryVideo ? primaryVideo.mp4RelPath : childRel,
+            mp4AbsPath: primaryVideo ? primaryVideo.mp4AbsPath : subDirAbs,
+            mediaUrl: primaryVideo ? primaryVideo.mediaUrl : '',
+            promptRelPath: hasPrompt ? `${childRel}/prompt.txt` : null,
+            promptText,
+            sceneRelPath,
+            hasSceneSidecar: Boolean(sceneRelPath),
+            revision:
+              Number(loadedScene?.revision) ||
+              Number(manifestObj?.revision) ||
+              1,
+            revisionsCount,
+            lastEditedBy:
+              loadedScene?.lastEditedBy === 'human' ||
+              manifestObj?.lastEditedBy === 'human'
+                ? 'human'
+                : 'agent',
+            guidance:
+              (loadedScene?.guidance as 'camera' | 'blocking' | 'full') ||
+              (manifestObj?.guidance as 'camera' | 'blocking' | 'full') ||
+              undefined,
+            actorProxy: loadedScene?.actorProxy,
+            controlPack:
+              String(
+                loadedScene?.controlPack ||
+                  manifestObj?.packMode ||
+                  ''
+              ) || null,
+            lensSummary: summarizeShotLenses(loadedScene?.keyframes),
+            lightsCount: Array.isArray(loadedScene?.lights)
+              ? loadedScene!.lights!.length
+              : 0,
+            durationSec: computeShotDurationFromScene(loadedScene),
+            status,
+            sizeBytes: totalBytes,
+            createdAt: createdIso,
+            updatedAt: updatedIso,
+          });
+          continue;
+        }
+
+        folderCount++;
+        children.push(walkFolder(subDirAbs, childRel));
       }
 
+      // 2. Also surface 3D-only saved shot drafts in `00_3D_Shots/*.zion.json` that don't have a rendered folder yet!
+      const scenesDirAbs = path.join(dirAbs, SHOT_SCENES_DIR);
+      if (fs.existsSync(scenesDirAbs) && fs.statSync(scenesDirAbs).isDirectory()) {
+        const draftFiles = fs
+          .readdirSync(scenesDirAbs, { withFileTypes: true })
+          .filter((e) => e.isFile() && e.name.endsWith('.zion.json'))
+          .sort((a, b) => a.name.localeCompare(b.name));
+
+        for (const df of draftFiles) {
+          const shotSlug = df.name.replace(/\.zion\.json$/i, '');
+          if (seenShotSlugsInBin.has(shotSlug)) continue;
+          seenShotSlugsInBin.add(shotSlug);
+          directTakes++;
+
+          const sceneAbs = path.join(scenesDirAbs, df.name);
+          const sceneRel = relPath
+            ? `${relPath}/${SHOT_SCENES_DIR}/${df.name}`
+            : `${SHOT_SCENES_DIR}/${df.name}`;
+          const st = fs.statSync(sceneAbs);
+          const loaded = readExistingEditableShotScene(dirAbs, shotSlug);
+          const revisionsCount = listShotRevisions({
+            binDirAbs: dirAbs,
+            shotName: shotSlug,
+          }).length;
+          const status = isFolderNotGood
+            ? 'not_good'
+            : takeStatuses[sceneRel] ?? 'unreviewed';
+
+          takes.push({
+            id: sceneRel,
+            baseName: shotSlug,
+            displayName: shotSlug,
+            shotName: shotSlug,
+            isShotPackage: true,
+            shotPackageRelPath: relPath ? `${relPath}/${shotSlug}` : shotSlug,
+            hasVideo: false,
+            pass: 'clay',
+            availablePasses: [],
+            fps: Number(loaded?.exportFps) || 24,
+            folderRelPath: relPath,
+            mp4RelPath: sceneRel,
+            mp4AbsPath: sceneAbs,
+            mediaUrl: '',
+            promptRelPath: null,
+            promptText: loaded?.generationPrompt || null,
+            sceneRelPath: sceneRel,
+            hasSceneSidecar: true,
+            revision: Number(loaded?.revision) || 1,
+            revisionsCount,
+            lastEditedBy: loaded?.lastEditedBy === 'human' ? 'human' : 'agent',
+            guidance: loaded?.guidance,
+            actorProxy: loaded?.actorProxy,
+            controlPack: loaded?.controlPack ? String(loaded.controlPack) : null,
+            lensSummary: summarizeShotLenses(loaded?.keyframes),
+            lightsCount: Array.isArray(loaded?.lights) ? loaded!.lights!.length : 0,
+            durationSec: computeShotDurationFromScene(loaded),
+            status,
+            sizeBytes: st.size,
+            createdAt: st.birthtime.toISOString(),
+            updatedAt: loaded?.savedAt || st.mtime.toISOString(),
+          });
+        }
+      }
+
+      // 3. Scan flat `.mp4` files (legacy loose takes or `*_ANIMATIC.mp4`)
       const mp4Files = entries
         .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.mp4'))
         .sort((a, b) => a.name.localeCompare(b.name));
 
-      const isFolderNotGood = relPath
-        .split('/')
-        .some((seg) => seg.toUpperCase() === 'NOT GOOD');
+      const looseLegacyFileCount = mp4Files.filter(
+        (e) => !/_ANIMATIC\.mp4$/i.test(e.name)
+      ).length;
 
       for (const f of mp4Files) {
         directTakes++;
@@ -206,7 +485,6 @@ export function zionProjectManagerPlugin(): Plugin {
         const sceneAbs = path.join(dirAbs, `${baseName}_scene.zion.json`);
         const hasScene = fs.existsSync(sceneAbs);
 
-        // Parse pass & fps from standard naming `<shot>_<pass>_<fps>fps_<timestamp>`
         let pass:
           | 'clay'
           | 'depth'
@@ -223,7 +501,6 @@ export function zionProjectManagerPlugin(): Plugin {
         const fpsMatch = baseName.match(/_(\d{2})fps/i);
         const fps = fpsMatch ? Number(fpsMatch[1]) : null;
 
-        // Clean human display name stripping timestamp tail if present
         const displayName = baseName
           .replace(/_\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}$/, '')
           .replace(/_(clay|depth|normal|lineart|skeleton)_\d{2}fps$/i, '');
@@ -236,6 +513,7 @@ export function zionProjectManagerPlugin(): Plugin {
           id: mp4Rel,
           baseName,
           displayName,
+          hasVideo: true,
           pass,
           fps,
           folderRelPath: relPath,
@@ -259,6 +537,7 @@ export function zionProjectManagerPlugin(): Plugin {
           status,
           sizeBytes: stat.size,
           createdAt: stat.birthtime.toISOString(),
+          updatedAt: stat.mtime.toISOString(),
         });
       }
 
@@ -272,6 +551,7 @@ export function zionProjectManagerPlugin(): Plugin {
         isNotGood: isFolderNotGood,
         directTakeCount: directTakes,
         totalTakeCount: directTakes + childSum,
+        looseLegacyFileCount,
         children,
       };
     };
@@ -285,9 +565,11 @@ export function zionProjectManagerPlugin(): Plugin {
     const approvedCount = takes.filter((t) => t.status === 'approved').length;
     const outtakeCount = takes.filter((t) => t.status === 'not_good').length;
     const heroTake =
-      takes.find((t) => t.status !== 'not_good' && t.pass !== 'depth') ??
-      takes.find((t) => t.status !== 'not_good') ??
-      takes[0] ??
+      takes.find(
+        (t) => t.hasVideo !== false && t.status !== 'not_good' && t.pass !== 'depth'
+      ) ??
+      takes.find((t) => t.hasVideo !== false && t.status !== 'not_good') ??
+      takes.find((t) => t.hasVideo !== false) ??
       null;
 
     const summary = {
@@ -317,17 +599,40 @@ export function zionProjectManagerPlugin(): Plugin {
   return {
     name: 'zion-project-manager',
     configureServer(server) {
-      // 0a. NATIVE MACOS FOLDER PICKER FOR WORKSPACE / PROJECTS ROOT
+      // 0a. NATIVE MACOS / WINDOWS FOLDER PICKER FOR WORKSPACE / PROJECTS ROOT
       server.middlewares.use('/api/settings/pick-folder', async (req, res) => {
         if (req.method !== 'POST') {
           sendJson(res, 405, { error: 'Method Not Allowed' });
           return;
         }
         try {
+          if (process.platform === 'win32') {
+            const psScript = [
+              'Add-Type -AssemblyName System.Windows.Forms',
+              '$dlg = New-Object System.Windows.Forms.FolderBrowserDialog',
+              '$dlg.Description = "Choose Zion Workspace or Projects Folder:"',
+              '$dlg.ShowNewFolderButton = $true',
+              'if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $dlg.SelectedPath }',
+            ].join('; ');
+            const pickedWin = execFileSync(
+              'powershell.exe',
+              ['-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-Command', psScript],
+              { encoding: 'utf8', timeout: 120_000, windowsHide: true }
+            )
+              .trim()
+              .replace(/[\\/]+$/, '');
+            if (!pickedWin) {
+              sendJson(res, 200, { ok: false, cancelled: true });
+              return;
+            }
+            const updatedWin = writeZionUserSettings({ workspaceRoot: pickedWin });
+            sendJson(res, 200, { ok: true, settings: updatedWin });
+            return;
+          }
           if (process.platform !== 'darwin') {
             sendJson(res, 400, {
               ok: false,
-              error: 'Native folder picker is only supported on macOS. Enter path manually.',
+              error: 'Native folder picker is only supported on macOS and Windows. Enter path manually.',
             });
             return;
           }
@@ -357,7 +662,7 @@ export function zionProjectManagerPlugin(): Plugin {
         }
       });
 
-      // 0b. REVEAL ACTIVE WORKSPACE / PROJECTS ROOT IN FINDER
+      // 0b. REVEAL ACTIVE WORKSPACE / PROJECTS ROOT IN FINDER / WINDOWS EXPLORER
       server.middlewares.use('/api/settings/reveal-root', async (req, res) => {
         if (req.method !== 'POST') {
           sendJson(res, 405, { error: 'Method Not Allowed' });
@@ -374,7 +679,15 @@ export function zionProjectManagerPlugin(): Plugin {
         const target = fs.existsSync(cur.projectsRoot)
           ? cur.projectsRoot
           : cur.workspaceRoot;
-        spawn('/usr/bin/open', [target], { detached: true, stdio: 'ignore' }).unref();
+        if (process.platform === 'win32') {
+          spawn('explorer.exe', [path.win32.normalize(target)], {
+            detached: true,
+            stdio: 'ignore',
+            windowsHide: true,
+          }).unref();
+        } else {
+          spawn('/usr/bin/open', [target], { detached: true, stdio: 'ignore' }).unref();
+        }
         sendJson(res, 200, { ok: true, opened: target });
       });
 
@@ -719,6 +1032,179 @@ export function zionProjectManagerPlugin(): Plugin {
             throw new Error(`Take file not found: ${mp4RelPath}`);
           }
 
+          // Detect whether this take belongs to an organized Shot Package (<Bin>/<ShotName>/ or 00_3D_Shots/<ShotName>.zion.json)
+          const parentOfSrc = path.dirname(srcMp4Abs);
+          const isDirectoryPackage =
+            fs.statSync(srcMp4Abs).isDirectory() &&
+            isRecognizedShotPackageFolder(srcMp4Abs);
+          const isMp4InsidePackage =
+            fs.statSync(srcMp4Abs).isFile() &&
+            isRecognizedShotPackageFolder(parentOfSrc);
+          const isDraftSceneFile =
+            fs.statSync(srcMp4Abs).isFile() &&
+            path.basename(parentOfSrc) === SHOT_SCENES_DIR &&
+            srcMp4Abs.endsWith('.zion.json');
+
+          const isShotPkg =
+            isDirectoryPackage || isMp4InsidePackage || isDraftSceneFile;
+
+          if (isShotPkg) {
+            const pkgShotName = isDirectoryPackage
+              ? path.basename(srcMp4Abs)
+              : isMp4InsidePackage
+              ? path.basename(parentOfSrc)
+              : path.basename(srcMp4Abs).replace(/\.zion\.json$/i, '');
+            const srcBinAbs = isDirectoryPackage
+              ? parentOfSrc
+              : path.dirname(parentOfSrc);
+
+            const moveShotPackage = (destBinAbs: string, destShotSlug: string) => {
+              fs.mkdirSync(destBinAbs, { recursive: true });
+              const srcClipDir = path.join(srcBinAbs, pkgShotName);
+              const dstClipDir = path.join(destBinAbs, destShotSlug);
+              if (fs.existsSync(srcClipDir) && srcClipDir !== dstClipDir) {
+                fs.renameSync(srcClipDir, dstClipDir);
+              }
+
+              const srcScene = path.join(
+                srcBinAbs,
+                SHOT_SCENES_DIR,
+                `${pkgShotName}.zion.json`
+              );
+              if (fs.existsSync(srcScene)) {
+                const dstScenesDir = path.join(destBinAbs, SHOT_SCENES_DIR);
+                fs.mkdirSync(dstScenesDir, { recursive: true });
+                const dstScene = path.join(
+                  dstScenesDir,
+                  `${destShotSlug}.zion.json`
+                );
+                if (srcScene !== dstScene) {
+                  fs.renameSync(srcScene, dstScene);
+                }
+                if (destShotSlug !== pkgShotName) {
+                  try {
+                    const sc = JSON.parse(fs.readFileSync(dstScene, 'utf8'));
+                    sc.shotName = destShotSlug;
+                    fs.writeFileSync(
+                      dstScene,
+                      JSON.stringify(sc, null, 2) + '\n',
+                      'utf8'
+                    );
+                  } catch {
+                    // ignore
+                  }
+                }
+              }
+
+              if (destShotSlug !== pkgShotName && fs.existsSync(dstClipDir)) {
+                for (const mf of ['zion_clip.json', 'happywan_clip.json']) {
+                  const mp = path.join(dstClipDir, mf);
+                  if (fs.existsSync(mp)) {
+                    try {
+                      const mObj = JSON.parse(fs.readFileSync(mp, 'utf8'));
+                      mObj.shotName = destShotSlug;
+                      mObj.clipDir = dstClipDir;
+                      if (mObj.editableScene) {
+                        mObj.editableScene.shotName = destShotSlug;
+                      }
+                      fs.writeFileSync(
+                        mp,
+                        JSON.stringify(mObj, null, 2) + '\n',
+                        'utf8'
+                      );
+                    } catch {
+                      // ignore
+                    }
+                  }
+                }
+              }
+
+              const srcRev = path.join(
+                srcBinAbs,
+                SHOT_SCENES_DIR,
+                SHOT_REVISIONS_DIR,
+                pkgShotName
+              );
+              if (fs.existsSync(srcRev)) {
+                const dstRevParent = path.join(
+                  destBinAbs,
+                  SHOT_SCENES_DIR,
+                  SHOT_REVISIONS_DIR
+                );
+                fs.mkdirSync(dstRevParent, { recursive: true });
+                const dstRev = path.join(dstRevParent, destShotSlug);
+                if (srcRev !== dstRev && !fs.existsSync(dstRev)) {
+                  fs.renameSync(srcRev, dstRev);
+                }
+              }
+
+              return path
+                .relative(rootAbs, dstClipDir)
+                .split(path.sep)
+                .join('/');
+            };
+
+            const oldPkgRel = path
+              .relative(rootAbs, path.join(srcBinAbs, pkgShotName))
+              .split(path.sep)
+              .join('/');
+            let updatedRelPath = oldPkgRel;
+
+            if (action === 'approve') {
+              if (path.basename(srcBinAbs).toUpperCase() === 'NOT GOOD') {
+                const parentBin = path.dirname(srcBinAbs);
+                updatedRelPath = moveShotPackage(parentBin, pkgShotName);
+                delete meta.takeStatuses[mp4RelPath];
+                delete meta.takeStatuses[oldPkgRel];
+              }
+              meta.takeStatuses[updatedRelPath] = 'approved';
+            } else if (action === 'unapprove_to_not_good') {
+              if (path.basename(srcBinAbs).toUpperCase() !== 'NOT GOOD') {
+                const ngDir = path.join(srcBinAbs, 'NOT GOOD');
+                updatedRelPath = moveShotPackage(ngDir, pkgShotName);
+                delete meta.takeStatuses[mp4RelPath];
+                delete meta.takeStatuses[oldPkgRel];
+              }
+              meta.takeStatuses[updatedRelPath] = 'not_good';
+            } else if (action === 'move') {
+              const targetFolderRel = String(body.targetFolderRelPath ?? '');
+              const destBinAbs = safeResolveInside(rootAbs, targetFolderRel);
+              const prevStatus =
+                meta.takeStatuses[oldPkgRel] ?? meta.takeStatuses[mp4RelPath];
+              updatedRelPath = moveShotPackage(destBinAbs, pkgShotName);
+              delete meta.takeStatuses[mp4RelPath];
+              delete meta.takeStatuses[oldPkgRel];
+              if (
+                prevStatus &&
+                !targetFolderRel.toUpperCase().includes('NOT GOOD')
+              ) {
+                meta.takeStatuses[updatedRelPath] = prevStatus;
+              }
+            } else if (action === 'rename') {
+              const cleanNew = sanitizeShotSlug(String(body.newShotName ?? ''));
+              if (!cleanNew) throw new Error('New shot name cannot be empty');
+              const prevStatus =
+                meta.takeStatuses[oldPkgRel] ?? meta.takeStatuses[mp4RelPath];
+              updatedRelPath = moveShotPackage(srcBinAbs, cleanNew);
+              delete meta.takeStatuses[mp4RelPath];
+              delete meta.takeStatuses[oldPkgRel];
+              if (prevStatus) meta.takeStatuses[updatedRelPath] = prevStatus;
+            } else {
+              throw new Error(`Unknown take action: ${action}`);
+            }
+
+            writeProjectMeta(rootAbs, meta);
+            const scanned = scanProjectDirectory(projectId);
+            sendJson(res, 200, {
+              ok: true,
+              updatedRelPath,
+              project: scanned.project,
+              rootTree: scanned.rootTree,
+              takes: scanned.takes,
+            });
+            return;
+          }
+
           const srcDirAbs = path.dirname(srcMp4Abs);
           const srcBaseName = path.basename(srcMp4Abs, '.mp4');
 
@@ -823,8 +1309,6 @@ export function zionProjectManagerPlugin(): Plugin {
             return;
           }
 
-          const sidecarPath = resolvedMp4.replace(/\.mp4$/i, '_scene.zion.json');
-          assertWritableSchemaDocument(sidecarPath, 'scene');
           const rawScene =
             body.sceneData && typeof body.sceneData === 'object'
               ? (body.sceneData as Record<string, unknown>)
@@ -833,7 +1317,43 @@ export function zionProjectManagerPlugin(): Plugin {
             schemaVersion: CURRENT_SCHEMA_VERSION,
             version: CURRENT_SCHEMA_VERSION,
             ...rawScene,
-          };
+          } as SavedShotSceneSidecar;
+
+          // Inside an active Zion Project, automatically organize single-pass exports into clean
+          // `<Bin>/<ShotName>/control_<pass>.mp4` + `00_3D_Shots/<ShotName>.zion.json` (zero loose timestamp clutter!)
+          const projInfo = isPathInsideActiveProjectsRoot(resolvedMp4);
+          if (projInfo.insideProject && body.organizeIntoShotFolder !== false) {
+            const fallbackShot = path
+              .basename(resolvedMp4, '.mp4')
+              .replace(/_\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}$/, '')
+              .replace(/_(clay|depth|normal|lineart|skeleton)_\d{2}fps$/i, '');
+            const shotName = sanitizeShotSlug(
+              String(stampedScene.shotName || body.shotName || fallbackShot)
+            );
+            const packaged = packageSingleMp4IntoShotFolder({
+              mp4AbsPath: resolvedMp4,
+              shotName,
+              promptText:
+                typeof body.promptText === 'string' ? body.promptText : undefined,
+              sceneData: stampedScene,
+              author:
+                stampedScene.lastEditedBy === 'human' || body.author === 'human'
+                  ? 'human'
+                  : 'agent',
+            });
+            sendJson(res, 200, {
+              ok: true,
+              organized: true,
+              sidecarPath: packaged.sceneFilePath,
+              packagedMp4Path: packaged.packagedMp4Abs,
+              clipDir: packaged.clipDirAbs,
+              revision: packaged.revision,
+            });
+            return;
+          }
+
+          const sidecarPath = resolvedMp4.replace(/\.mp4$/i, '_scene.zion.json');
+          assertWritableSchemaDocument(sidecarPath, 'scene');
           fs.writeFileSync(
             sidecarPath,
             JSON.stringify(stampedScene, null, 2) + '\n',
@@ -870,8 +1390,39 @@ export function zionProjectManagerPlugin(): Plugin {
 
           const ext = path.extname(fileAbs).toLowerCase();
 
-          // A0.4: Auto-migrate *.zion.json scene files on open (writes .bak-<ver> backup; preserves read-only if newer!)
-          if (fileAbs.toLowerCase().endsWith('.zion.json')) {
+          // A0.4: Auto-migrate *.zion.json scene files OR extract embedded editableScene from zion_clip.json / happywan_clip.json!
+          const lowerFile = fileAbs.toLowerCase();
+          if (
+            lowerFile.endsWith('zion_clip.json') ||
+            lowerFile.endsWith('happywan_clip.json')
+          ) {
+            if (url.searchParams.get('extractScene') === '1') {
+              const rawManifest = JSON.parse(fs.readFileSync(fileAbs, 'utf8'));
+              if (!rawManifest?.editableScene) {
+                sendJson(res, 404, {
+                  error: 'No editableScene embedded in clip manifest',
+                });
+                return;
+              }
+              const mig = migrateZionDocument<Record<string, unknown>>(
+                rawManifest.editableScene,
+                'scene'
+              );
+              sendJson(
+                res,
+                200,
+                mig.readOnly
+                  ? {
+                      ...mig.data,
+                      readOnly: true,
+                      readOnlyReason: mig.readOnlyReason,
+                    }
+                  : mig.data
+              );
+              return;
+            }
+          }
+          if (lowerFile.endsWith('.zion.json')) {
             const migrated = openAndMigrateJsonFileOnDisk<Record<string, unknown>>(
               fileAbs,
               'scene'
@@ -951,9 +1502,20 @@ export function zionProjectManagerPlugin(): Plugin {
             throw new Error('Target path does not exist on disk');
           }
           const isFile = fs.statSync(targetAbs).isFile();
-          const args = isFile ? ['-R', targetAbs] : [targetAbs];
-          const child = spawn('open', args, { detached: true, stdio: 'ignore' });
-          child.unref();
+          if (process.platform === 'win32') {
+            const winTarget = path.win32.normalize(targetAbs);
+            const winArgs = isFile ? [`/select,${winTarget}`] : [winTarget];
+            const child = spawn('explorer.exe', winArgs, {
+              detached: true,
+              stdio: 'ignore',
+              windowsHide: true,
+            });
+            child.unref();
+          } else {
+            const args = isFile ? ['-R', targetAbs] : [targetAbs];
+            const child = spawn('open', args, { detached: true, stdio: 'ignore' });
+            child.unref();
+          }
 
           sendJson(res, 200, { ok: true, revealed: targetAbs });
         } catch (err) {
@@ -1317,6 +1879,227 @@ export function zionProjectManagerPlugin(): Plugin {
             originalPath: trashResult.originalPath,
             trashPath: trashResult.trashPath,
             trashedPath: trashResult.trashedPath,
+          });
+        } catch (err) {
+          sendJson(res, 500, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+
+      // 13. SAVE / UPDATE ORGANIZED 3D SHOT IN PLACE OR SAVE AS NEW SHOT (/api/projects/save-shot)
+      server.middlewares.use('/api/projects/save-shot', async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'Method Not Allowed' });
+          return;
+        }
+        try {
+          const body = await readJsonBody(req);
+          const projectId = String(body.projectId ?? '').trim();
+          const folderRelPath = String(body.folderRelPath ?? '').trim();
+          const shotName = sanitizeShotSlug(String(body.shotName ?? 'SH01'));
+          if (!projectId) {
+            sendJson(res, 400, { ok: false, error: 'projectId is required' });
+            return;
+          }
+          const { rootAbs, meta } = readProjectMeta(projectId);
+          const binDirAbs = safeResolveInside(rootAbs, folderRelPath);
+          fs.mkdirSync(binDirAbs, { recursive: true });
+
+          const rawScene =
+            body.sceneData && typeof body.sceneData === 'object'
+              ? (body.sceneData as SavedShotSceneSidecar)
+              : ({} as SavedShotSceneSidecar);
+
+          const persisted = persistEditableShotScene({
+            binDirAbs,
+            shotName,
+            sceneData: {
+              ...rawScene,
+              shotName,
+            },
+            author: body.author === 'agent' ? 'agent' : 'human',
+            promptText:
+              typeof body.promptText === 'string' ? body.promptText : undefined,
+            shotText:
+              typeof body.shotText === 'string' ? body.shotText : undefined,
+            archiveExistingVideos: false,
+            forceWriteSceneFolder: true,
+          });
+
+          writeProjectMeta(rootAbs, meta);
+          const scanned = scanProjectDirectory(projectId);
+          const sceneRelPath = persisted.sceneFilePath
+            ? path
+                .relative(rootAbs, persisted.sceneFilePath)
+                .split(path.sep)
+                .join('/')
+            : null;
+
+          sendJson(res, 200, {
+            ok: true,
+            shotName,
+            revision: persisted.revision,
+            archivedRevisionId: persisted.archivedRevisionId,
+            sceneRelPath,
+            scene: persisted.finalScene,
+            project: scanned.project,
+            rootTree: scanned.rootTree,
+            takes: scanned.takes,
+          });
+        } catch (err) {
+          sendJson(res, 500, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+
+      // 14. LIST ORGANIZED SHOTS IN A BIN OR PROJECT (/api/projects/list-shots)
+      server.middlewares.use('/api/projects/list-shots', (req, res) => {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'Method Not Allowed' });
+          return;
+        }
+        try {
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+          const projectId = url.searchParams.get('projectId') ?? '';
+          const folderFilter = url.searchParams.get('folderRelPath');
+          if (!projectId) {
+            sendJson(res, 400, { ok: false, error: 'Missing projectId' });
+            return;
+          }
+          const scanned = scanProjectDirectory(projectId);
+          const shots = scanned.takes
+            .filter((t) =>
+              folderFilter !== null ? t.folderRelPath === folderFilter : true
+            )
+            .sort((a, b) =>
+              String(a.displayName).localeCompare(
+                String(b.displayName),
+                undefined,
+                { numeric: true }
+              )
+            );
+          sendJson(res, 200, {
+            ok: true,
+            projectId,
+            folderRelPath: folderFilter,
+            shotCount: shots.length,
+            shots,
+          });
+        } catch (err) {
+          sendJson(res, 404, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+
+      // 15. LIST & RESTORE SHOT REVISIONS (/api/projects/shot-revisions & /api/projects/restore-shot-revision)
+      server.middlewares.use('/api/projects/shot-revisions', (req, res) => {
+        if (req.method !== 'GET') {
+          sendJson(res, 405, { error: 'Method Not Allowed' });
+          return;
+        }
+        try {
+          const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+          const projectId = url.searchParams.get('projectId') ?? '';
+          const folderRelPath = url.searchParams.get('folderRelPath') ?? '';
+          const shotName = url.searchParams.get('shotName') ?? '';
+          if (!projectId || !shotName) {
+            sendJson(res, 400, {
+              ok: false,
+              error: 'projectId and shotName are required',
+            });
+            return;
+          }
+          const { rootAbs } = readProjectMeta(projectId);
+          const binDirAbs = safeResolveInside(rootAbs, folderRelPath);
+          const revisions = listShotRevisions({ binDirAbs, shotName });
+          sendJson(res, 200, { ok: true, shotName, revisions });
+        } catch (err) {
+          sendJson(res, 500, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+
+      server.middlewares.use(
+        '/api/projects/restore-shot-revision',
+        async (req, res) => {
+          if (req.method !== 'POST') {
+            sendJson(res, 405, { error: 'Method Not Allowed' });
+            return;
+          }
+          try {
+            const body = await readJsonBody(req);
+            const projectId = String(body.projectId ?? '').trim();
+            const folderRelPath = String(body.folderRelPath ?? '').trim();
+            const shotName = sanitizeShotSlug(String(body.shotName ?? ''));
+            const revisionId = String(body.revisionId ?? '').trim();
+            if (!projectId || !shotName || !revisionId) {
+              sendJson(res, 400, {
+                ok: false,
+                error: 'projectId, shotName, and revisionId are required',
+              });
+              return;
+            }
+            const { rootAbs, meta } = readProjectMeta(projectId);
+            const binDirAbs = safeResolveInside(rootAbs, folderRelPath);
+            const restored = restoreShotRevision({
+              binDirAbs,
+              shotName,
+              revisionId,
+            });
+            writeProjectMeta(rootAbs, meta);
+            const scanned = scanProjectDirectory(projectId);
+            sendJson(res, 200, {
+              ok: true,
+              shotName,
+              revision: restored.revision,
+              scene: restored.restoredScene,
+              restoredVideosCount: restored.restoredVideos.length,
+              project: scanned.project,
+              rootTree: scanned.rootTree,
+              takes: scanned.takes,
+            });
+          } catch (err) {
+            sendJson(res, 500, {
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+      );
+
+      // 16. ONE-CLICK TIDY LEGACY LOOSE FILES IN A BIN (/api/projects/tidy-bin)
+      server.middlewares.use('/api/projects/tidy-bin', async (req, res) => {
+        if (req.method !== 'POST') {
+          sendJson(res, 405, { error: 'Method Not Allowed' });
+          return;
+        }
+        try {
+          const body = await readJsonBody(req);
+          const projectId = String(body.projectId ?? '').trim();
+          const folderRelPath = String(body.folderRelPath ?? '').trim();
+          if (!projectId) {
+            sendJson(res, 400, { ok: false, error: 'projectId is required' });
+            return;
+          }
+          const { rootAbs, meta } = readProjectMeta(projectId);
+          const binDirAbs = safeResolveInside(rootAbs, folderRelPath);
+          const tidied = tidyLooseFilesInBin(binDirAbs);
+          writeProjectMeta(rootAbs, meta);
+          const scanned = scanProjectDirectory(projectId);
+          sendJson(res, 200, {
+            ok: true,
+            ...tidied,
+            project: scanned.project,
+            rootTree: scanned.rootTree,
+            takes: scanned.takes,
           });
         } catch (err) {
           sendJson(res, 500, {

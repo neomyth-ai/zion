@@ -85,6 +85,8 @@ export interface AgentBridgeBindings {
   activeOutputDirAbs: string | null;
   onAgentOpenProject: (projectId: string, folderRelPath?: string) => Promise<void>;
   onAgentExportComplete: (mp4AbsPath: string | null, shotName: string) => Promise<void>;
+  onAgentRefreshProjectTree?: () => Promise<void> | void;
+  onAgentLoadSavedScene?: (scene: Record<string, unknown>) => void;
   onAgentRefreshShelf?: (projectId: string) => Promise<void>;
   onAgentEnterStudio?: () => void;
   viewportRef: React.MutableRefObject<ZionViewportHandle | null>;
@@ -913,6 +915,20 @@ function buildCompactStateSummary(b: {
     b.dynamics
   );
 
+  const safePhotoStage =
+    b.photoStage &&
+    (!b.photoStage.sourceImageUrl.startsWith('data:') ||
+      b.photoStage.sourceImageUrl.length < 350_000)
+      ? {
+          ...b.photoStage,
+          heightMapUrl:
+            b.photoStage.heightMapUrl.startsWith('data:') &&
+            b.photoStage.heightMapUrl.length > 350_000
+              ? ''
+              : b.photoStage.heightMapUrl,
+        }
+      : null;
+
   return {
     activeProject: b.activeProjectId
       ? {
@@ -931,6 +947,35 @@ function buildCompactStateSummary(b: {
     photoStageLookMode: b.photoStage?.lookMode ?? null,
     totalDurationSec: Math.round(totalDurationSec * 100) / 100,
     activeShotId: b.activeShotId,
+    fullEditableScene: {
+      activePresetId: b.activePresetId,
+      aspectRatio: b.aspectRatio,
+      lighting: b.lighting,
+      atmosphere: b.atmosphere ?? undefined,
+      lights: b.lightsList ?? [],
+      photoStage: safePhotoStage,
+      props: b.propsList,
+      actors: b.actorsList.map((a) => ({
+        ...a,
+        photoCutoutUrl:
+          a.photoCutoutUrl &&
+          a.photoCutoutUrl.startsWith('data:') &&
+          a.photoCutoutUrl.length > 350_000
+            ? undefined
+            : a.photoCutoutUrl,
+        silhouetteCutoutUrl:
+          a.silhouetteCutoutUrl &&
+          a.silhouetteCutoutUrl.startsWith('data:') &&
+          a.silhouetteCutoutUrl.length > 350_000
+            ? undefined
+            : a.silhouetteCutoutUrl,
+      })),
+      crowdVariance: b.crowdVariance ?? undefined,
+      rig: b.rig,
+      keyframes: b.keyframes,
+      dynamics: b.dynamics ?? EMPTY_CAMERA_DYNAMICS,
+      activeShotId: b.activeShotId,
+    },
     propsCount: b.propsList.length,
     props: b.propsList.map((p) => ({
       id: p.id,
@@ -1093,6 +1138,87 @@ export function useAgentBridge(bindings: AgentBridgeBindings): {
               typeof op.folderRelPath === 'string' ? op.folderRelPath : undefined
             );
             showNote(`AI Director switched to project "${op.projectId}"`);
+          } else if (
+            type === 'load_saved_shot_scene' &&
+            op.scene &&
+            typeof op.scene === 'object'
+          ) {
+            const sc = op.scene as Record<string, unknown>;
+            b.setIsPlaying(false);
+            b.setPlacementActorId(null);
+            if (typeof sc.activePresetId === 'string' && sc.activePresetId) {
+              shadowPresetId = sc.activePresetId;
+              b.setActivePresetId(shadowPresetId);
+            }
+            if (sc.aspectRatio) {
+              shadowAspect = sc.aspectRatio as AspectRatio;
+              b.setAspectRatio(shadowAspect);
+            }
+            if (sc.lighting) {
+              shadowLighting = sc.lighting as LightingPreset;
+              b.setLighting(shadowLighting);
+            }
+            shadowAtmosphere =
+              sc.atmosphere && typeof sc.atmosphere === 'object'
+                ? (sc.atmosphere as StageAtmosphereConfig)
+                : null;
+            b.setAtmosphere(shadowAtmosphere);
+            shadowPhotoStage =
+              sc.photoStage && typeof sc.photoStage === 'object'
+                ? (sc.photoStage as PhotoStageConfig)
+                : null;
+            b.setPhotoStage(shadowPhotoStage);
+            shadowLights = Array.isArray(sc.lights)
+              ? sc.lights.map((l, i) =>
+                  normalizeLightNode(l as Record<string, unknown>, i)
+                )
+              : [];
+            b.setLightsList(shadowLights);
+            shadowProps = Array.isArray(sc.props)
+              ? sc.props.map((p, i) =>
+                  normalizeProp(p as Record<string, unknown>, i)
+                )
+              : [];
+            b.setPropsList(shadowProps);
+            shadowActors = Array.isArray(sc.actors)
+              ? sc.actors.map((a, i) =>
+                  normalizeActor(a as Record<string, unknown>, i)
+                )
+              : [];
+            b.setActorsList(shadowActors);
+            shadowCrowdVariance =
+              normalizeCrowdVarianceMap(sc.crowdVariance) ?? null;
+            b.setCrowdVariance(shadowCrowdVariance);
+            if (sc.rig && typeof sc.rig === 'object') {
+              shadowRig = { ...shadowRig, ...(sc.rig as Partial<RigSettings>) };
+              b.setRig(shadowRig);
+            }
+            if (Array.isArray(sc.keyframes)) {
+              shadowKeyframes = sc.keyframes.map((k, i) =>
+                normalizeKeyframe(k as Record<string, unknown>, i)
+              );
+              b.setKeyframes(shadowKeyframes);
+              if (shadowKeyframes[0]) {
+                b.setSelectedKeyframeId(shadowKeyframes[0].id);
+                b.setFocalMm(Math.round(shadowKeyframes[0].focalLengthMm));
+                b.setTargetActorId(shadowKeyframes[0].targetActorId);
+                b.viewportRef.current?.snapCameraToKeyframe(shadowKeyframes[0]);
+              }
+            }
+            if (sc.dynamics && typeof sc.dynamics === 'object') {
+              shadowDynamics = sc.dynamics as CameraDynamicsConfig;
+              b.setDynamics(shadowDynamics);
+            }
+            shadowShotId =
+              typeof sc.activeShotId === 'string' ? sc.activeShotId : null;
+            b.setActiveShotId(shadowShotId);
+            b.setCurrentTimeSec(0);
+            b.viewportRef.current?.seekTimeline(0);
+            b.setTimelineActive(true);
+            b.onAgentLoadSavedScene?.(sc);
+            showNote(
+              `Loaded saved 3D shot "${String(sc.shotName || 'Shot')}" (v${Number(sc.revision) || 1})`
+            );
           } else if (type === 'load_preset') {
             const presetId = String(op.presetId || 'courtyard');
             b.loadPreset(presetId);
@@ -1977,6 +2103,8 @@ export function useAgentBridge(bindings: AgentBridgeBindings): {
             null;
           if (!job.skipSidecar) {
             await b.onAgentExportComplete(primaryMp4, shotName);
+          } else {
+            await b.onAgentRefreshProjectTree?.();
           }
           showNote(`AI Director exported Control Pack for ${shotName}`);
 

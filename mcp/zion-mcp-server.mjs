@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ZION 4.1.0 — Model Context Protocol (MCP) Server for Claude Desktop, Claude Code & AI Agents
+ * ZION 4.2.0 — Model Context Protocol (MCP) Server for Claude Desktop, Claude Code & AI Agents
  *
  * Includes all 13 Battle-Tested v4 Director Upgrades:
  * 1. Inline Base64 MCP Image Vision on `zion_snapshot_frame` + Whole-Scene Contact Sheets (`zion_render_contact_sheet`)
@@ -30,17 +30,43 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const SCRIPT_ROOT = path.resolve(__dirname, '..');
 
 function expandTildePath(p) {
-  return path.resolve(String(p).trim().replace(/^~(?=$|\/)/, os.homedir()));
+  let s = String(p).trim();
+  if (process.platform === 'win32') {
+    s = s
+      .replace(/%USERPROFILE%/gi, os.homedir())
+      .replace(
+        /%LOCALAPPDATA%/gi,
+        process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
+      );
+  }
+  return path.resolve(s.replace(/^~(?=$|[/\\])/, os.homedir()));
+}
+
+function getZionAppSupportDir() {
+  if (process.env.ZION_APP_SUPPORT_DIR && process.env.ZION_APP_SUPPORT_DIR.trim()) {
+    return path.resolve(process.env.ZION_APP_SUPPORT_DIR.trim());
+  }
+  if (process.platform === 'win32') {
+    return process.env.LOCALAPPDATA && process.env.LOCALAPPDATA.trim()
+      ? path.join(process.env.LOCALAPPDATA.trim(), 'Zion')
+      : path.join(os.homedir(), 'AppData', 'Local', 'Zion');
+  }
+  if (process.platform === 'darwin') {
+    return path.join(os.homedir(), 'Library', 'Application Support', 'Zion');
+  }
+  return path.join(
+    process.env.XDG_CONFIG_HOME && process.env.XDG_CONFIG_HOME.trim()
+      ? process.env.XDG_CONFIG_HOME.trim()
+      : path.join(os.homedir(), '.config'),
+    'Zion'
+  );
 }
 
 function resolveConfiguredWorkspaceRoot() {
   if (process.env.ZION_HOME && process.env.ZION_HOME.trim()) {
     return expandTildePath(process.env.ZION_HOME);
   }
-  const appSupport =
-    process.env.ZION_APP_SUPPORT_DIR && process.env.ZION_APP_SUPPORT_DIR.trim()
-      ? path.resolve(process.env.ZION_APP_SUPPORT_DIR.trim())
-      : path.join(os.homedir(), 'Library', 'Application Support', 'Zion');
+  const appSupport = getZionAppSupportDir();
   for (const fn of ['config.json', 'settings.json']) {
     const cfgFile = path.join(appSupport, fn);
     if (fs.existsSync(cfgFile)) {
@@ -113,28 +139,33 @@ function getLocalZionApiToken() {
   }
   return fresh;
 }
-const ENRICHED_PATH = `/opt/homebrew/bin:/usr/local/bin:${
-  process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'
-}`;
+const ENRICHED_PATH =
+  process.platform === 'win32'
+    ? process.env.PATH || ''
+    : `/opt/homebrew/bin:/usr/local/bin:${
+        process.env.PATH || '/usr/bin:/bin:/usr/sbin:/sbin'
+      }`;
 const NODE_BIN = fs.existsSync(process.execPath)
   ? process.execPath
+  : process.platform === 'win32'
+  ? [
+      path.resolve(SCRIPT_ROOT, '..', '..', 'runtime', 'node.exe'),
+      path.resolve(SCRIPT_ROOT, 'runtime', 'node.exe'),
+      'C:\\Program Files\\nodejs\\node.exe',
+    ].find((p) => fs.existsSync(p)) || 'node.exe'
   : fs.existsSync('/opt/homebrew/bin/node')
   ? '/opt/homebrew/bin/node'
   : fs.existsSync('/usr/local/bin/node')
   ? '/usr/local/bin/node'
   : 'node';
-const NPM_BIN = fs.existsSync('/usr/local/bin/npm')
-  ? '/usr/local/bin/npm'
-  : fs.existsSync('/opt/homebrew/bin/npm')
-  ? '/opt/homebrew/bin/npm'
-  : 'npm';
-
-function getZionAppSupportDir() {
-  if (process.env.ZION_APP_SUPPORT_DIR && process.env.ZION_APP_SUPPORT_DIR.trim()) {
-    return path.resolve(process.env.ZION_APP_SUPPORT_DIR.trim());
-  }
-  return path.join(os.homedir(), 'Library', 'Application Support', 'Zion');
-}
+const NPM_BIN =
+  process.platform === 'win32'
+    ? 'npm.cmd'
+    : fs.existsSync('/usr/local/bin/npm')
+    ? '/usr/local/bin/npm'
+    : fs.existsSync('/opt/homebrew/bin/npm')
+    ? '/opt/homebrew/bin/npm'
+    : 'npm';
 
 function readAppSupportRuntime() {
   const rtPath = path.join(getZionAppSupportDir(), 'runtime.json');
@@ -151,8 +182,15 @@ function resolveStandaloneServerBundle() {
   const candidates = [
     path.join(PROJECT_ROOT, 'dist-server', 'server.mjs'),
     path.join(SCRIPT_ROOT, 'dist-server', 'server.mjs'),
+    path.join(SCRIPT_ROOT, 'server.mjs'),
     rt?.appResourcesDir ? path.join(rt.appResourcesDir, 'app', 'server.mjs') : '',
     path.join(getZionAppSupportDir(), 'server.mjs'),
+    process.platform === 'win32' && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Zion', 'resources', 'app', 'server.mjs')
+      : '',
+    process.platform === 'win32' && process.env.ProgramFiles
+      ? path.join(process.env.ProgramFiles, 'Zion', 'resources', 'app', 'server.mjs')
+      : '',
     '/Applications/Zion.app/Contents/Resources/app/server.mjs',
     path.join(os.homedir(), 'Applications', 'Zion.app', 'Contents', 'Resources', 'app', 'server.mjs'),
     path.join(PROJECT_ROOT, 'Zion.app', 'Contents', 'Resources', 'app', 'server.mjs'),
@@ -170,6 +208,9 @@ function resolveBundledAgentGuideText() {
     path.join(SCRIPT_ROOT, 'docs', 'AGENT_GUIDE.md'),
     path.join(getZionAppSupportDir(), 'AGENT_GUIDE.md'),
     rt?.appResourcesDir ? path.join(rt.appResourcesDir, 'app', 'docs', 'AGENT_GUIDE.md') : '',
+    process.platform === 'win32' && process.env.LOCALAPPDATA
+      ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Zion', 'resources', 'app', 'docs', 'AGENT_GUIDE.md')
+      : '',
     '/Applications/Zion.app/Contents/Resources/app/docs/AGENT_GUIDE.md',
     path.join(os.homedir(), 'Applications', 'Zion.app', 'Contents', 'Resources', 'app', 'docs', 'AGENT_GUIDE.md'),
     path.join(PROJECT_ROOT, 'CLAUDE.md'),
@@ -210,6 +251,7 @@ async function ensureZionServer() {
           cwd: PROJECT_ROOT,
           detached: true,
           stdio: 'ignore',
+          windowsHide: true,
           env: {
             ...process.env,
             PATH: ENRICHED_PATH,
@@ -221,6 +263,8 @@ async function ensureZionServer() {
           cwd: PROJECT_ROOT,
           detached: true,
           stdio: 'ignore',
+          windowsHide: true,
+          shell: process.platform === 'win32',
           env: {
             ...process.env,
             PATH: ENRICHED_PATH,
@@ -1232,7 +1276,7 @@ const TOOLS = [
   {
     name: 'zion_manage_projects',
     description:
-      'Manage Zion Studio Projects (`list_projects`, `create_project`, `update_project`, `delete_project`, `get_project_tree`, `create_subfolder`, `rename_folder`, `open_project_in_ui`, `take_action`, `list_shelf_assets`, `save_shelf_asset`).',
+      'Manage Zion Studio Projects & Editable 3D Shots (`list_projects`, `create_project`, `update_project`, `delete_project`, `get_project_tree`, `create_subfolder`, `rename_folder`, `open_project_in_ui`, `take_action`, `list_shots`, `load_shot`, `tidy_folder`, `list_shelf_assets`, `save_shelf_asset`). Use `list_shots` and `load_shot` to inspect or reopen shots edited by the human director in the 3D Stage!',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1248,11 +1292,18 @@ const TOOLS = [
             'rename_folder',
             'open_project_in_ui',
             'take_action',
+            'list_shots',
+            'load_shot',
+            'tidy_folder',
             'list_shelf_assets',
             'save_shelf_asset',
           ],
         },
         projectId: { type: 'string' },
+        shotName: {
+          type: 'string',
+          description: 'Shot folder/name for `load_shot` (e.g. "SH02_OTS_Dialogue").',
+        },
         name: { type: 'string' },
         description: { type: 'string' },
         aspectRatio: { type: 'string', enum: ['9:16', '16:9', '2.39:1'] },
@@ -2094,6 +2145,95 @@ async function executeTool(name, args = {}) {
           meta: args.name ? { name: args.name } : {},
         });
       }
+      if (act === 'list_shots') {
+        const st = await zionApi('/api/agent/state');
+        const pid = args.projectId || st?.state?.activeProject?.id || '';
+        const q = new URLSearchParams({ projectId: pid });
+        if (args.folderRelPath !== undefined) {
+          q.set('folderRelPath', String(args.folderRelPath));
+        } else if (st?.state?.activeProject?.activeFolderRelPath !== undefined) {
+          q.set(
+            'folderRelPath',
+            String(st.state.activeProject.activeFolderRelPath)
+          );
+        }
+        return await zionApi(`/api/projects/list-shots?${q.toString()}`);
+      }
+      if (act === 'load_shot') {
+        const st = await zionApi('/api/agent/state');
+        const pid = args.projectId || st?.state?.activeProject?.id || '';
+        const folderRel =
+          args.folderRelPath !== undefined
+            ? String(args.folderRelPath)
+            : String(st?.state?.activeProject?.activeFolderRelPath || '');
+        const wantedShot = String(args.shotName || args.name || '').trim();
+        if (!pid || !wantedShot) {
+          throw new Error('`load_shot` requires `projectId` (or an active project) and `shotName`.');
+        }
+        const q = new URLSearchParams({ projectId: pid });
+        const listed = await zionApi(`/api/projects/list-shots?${q.toString()}`);
+        const match =
+          (listed.shots || []).find(
+            (s) =>
+              (s.folderRelPath === folderRel || !folderRel) &&
+              (s.shotName === wantedShot || s.displayName === wantedShot)
+          ) ||
+          (listed.shots || []).find(
+            (s) => s.shotName === wantedShot || s.displayName === wantedShot
+          );
+        if (!match || !match.sceneRelPath) {
+          throw new Error(
+            `Editable 3D scene not found for shot "${wantedShot}" in project "${pid}".`
+          );
+        }
+        const extractFlag = /zion_clip\.json$|happywan_clip\.json$/i.test(
+          match.sceneRelPath
+        )
+          ? '&extractScene=1'
+          : '';
+        const sceneObj = await zionApi(
+          `/api/projects/media?projectId=${encodeURIComponent(
+            pid
+          )}&relPath=${encodeURIComponent(match.sceneRelPath)}${extractFlag}`
+        );
+        const opRes = await zionApi('/api/agent/op', 'POST', {
+          ops: [
+            ...(args.openInUi !== false
+              ? [
+                  {
+                    type: 'set_active_project',
+                    projectId: pid,
+                    folderRelPath: match.folderRelPath,
+                  },
+                ]
+              : []),
+            {
+              type: 'load_saved_shot_scene',
+              scene: sceneObj,
+            },
+          ],
+        });
+        return {
+          ok: true,
+          loadedShot: match.shotName || match.displayName,
+          folderRelPath: match.folderRelPath,
+          revision: sceneObj?.revision || match.revision || 1,
+          lastEditedBy: sceneObj?.lastEditedBy || match.lastEditedBy || 'agent',
+          state: opRes?.state ?? null,
+        };
+      }
+      if (act === 'tidy_folder') {
+        const st = await zionApi('/api/agent/state');
+        const pid = args.projectId || st?.state?.activeProject?.id || '';
+        const folderRel =
+          args.folderRelPath !== undefined
+            ? String(args.folderRelPath)
+            : String(st?.state?.activeProject?.activeFolderRelPath || '');
+        return await zionApi('/api/projects/tidy-bin', 'POST', {
+          projectId: pid,
+          folderRelPath: folderRel,
+        });
+      }
       throw new Error(`Unsupported zion_manage_projects action: ${act}`);
     }
 
@@ -2737,7 +2877,7 @@ async function handleRpcRequest(msg) {
           },
           serverInfo: {
             name: 'zion-camera-lab',
-            version: '4.1.0',
+            version: '4.2.0',
           },
         },
       });

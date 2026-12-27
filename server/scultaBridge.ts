@@ -39,6 +39,26 @@ const CONVERTIBLE_SCULTA_EXTS = new Set([
   '.stp',
 ]);
 
+function buildScultaSearchPath(): string {
+  const extra =
+    process.platform === 'win32'
+      ? [
+          path.join(os.homedir(), '.local', 'bin'),
+          path.join(os.homedir(), '.cargo', 'bin'),
+          process.env.LOCALAPPDATA
+            ? path.join(process.env.LOCALAPPDATA, 'Programs', 'Sculta')
+            : '',
+        ].filter(Boolean)
+      : [
+          path.join(os.homedir(), '.local', 'bin'),
+          '/opt/homebrew/bin',
+          '/usr/local/bin',
+          '/usr/bin',
+          '/bin',
+        ];
+  return [...extra, process.env.PATH || ''].filter(Boolean).join(path.delimiter);
+}
+
 export function resolveExternalScultaBinary(
   toolName: 'sculta' | 'sculta-cad' | 'sculta-print' = 'sculta'
 ): string | null {
@@ -47,11 +67,25 @@ export function resolveExternalScultaBinary(
     if (fs.existsSync(custom)) return custom;
   }
 
-  const candidates = [
-    path.join(os.homedir(), '.local', 'bin', toolName),
-    path.join('/opt/homebrew/bin', toolName),
-    path.join('/usr/local/bin', toolName),
-  ];
+  const exeName = process.platform === 'win32' ? `${toolName}.exe` : toolName;
+  const candidates =
+    process.platform === 'win32'
+      ? [
+          path.join(os.homedir(), '.local', 'bin', exeName),
+          path.join(os.homedir(), '.cargo', 'bin', exeName),
+          ...(process.env.LOCALAPPDATA
+            ? [path.join(process.env.LOCALAPPDATA, 'Programs', 'Sculta', exeName)]
+            : []),
+          ...(process.env.PATH || '')
+            .split(path.delimiter)
+            .filter(Boolean)
+            .map((dir) => path.join(dir, exeName)),
+        ]
+      : [
+          path.join(os.homedir(), '.local', 'bin', exeName),
+          path.join('/opt/homebrew/bin', exeName),
+          path.join('/usr/local/bin', exeName),
+        ];
   for (const c of candidates) {
     if (fs.existsSync(c)) return c;
   }
@@ -158,9 +192,10 @@ export function compileScultaCodeToCachedGlb(params: {
     input: trimmedCode,
     encoding: 'utf8',
     timeout: 30_000,
+    windowsHide: true,
     env: {
       ...process.env,
-      PATH: `${path.join(os.homedir(), '.local', 'bin')}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
+      PATH: buildScultaSearchPath(),
     },
   });
 
@@ -244,7 +279,7 @@ export function convertExternal3dFileToCachedGlb(params: {
   );
   const env = {
     ...process.env,
-    PATH: `${path.join(os.homedir(), '.local', 'bin')}:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`,
+    PATH: buildScultaSearchPath(),
   };
 
   let run: ReturnType<typeof spawnSync>;

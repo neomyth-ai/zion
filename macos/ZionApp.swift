@@ -130,7 +130,7 @@ final class ZionAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNa
         window.isReleasedWhenClosed = false
 
         let config = WKWebViewConfiguration()
-        config.applicationNameForUserAgent = "ZionMacApp/4.1"
+        config.applicationNameForUserAgent = "ZionMacApp/4.2"
         config.mediaTypesRequiringUserActionForPlayback = []
         config.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
 
@@ -657,7 +657,7 @@ final class ZionAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNa
     }
 
     @objc private func showAboutPanel() {
-        let shortVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "4.1.0"
+        let shortVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "4.2.0"
         let buildVer = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? shortVer
         let res = resolveWorkspaceResolution()
         let wsStatus = res.missingSavedRoot != nil ? "MISSING (\(res.workspaceRoot))" : res.workspaceRoot
@@ -827,7 +827,7 @@ final class ZionAppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNa
             return
         }
         guard let feedURL = resolveAppcastFeedURL() else { return }
-        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "4.1.0"
+        let currentVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "4.2.0"
         let channel = resolveUpdateChannel()
 
         do {

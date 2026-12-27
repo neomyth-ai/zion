@@ -29,6 +29,7 @@ const SUITE = [
   'm0_5_packaging.test.mjs',
   'a0_5_auto_update.test.mjs',
   'sculta_zion_bridge.test.mjs',
+  'shot_edit_and_organization.test.mjs',
 ];
 
 const startedAt = Date.now();

@@ -30,6 +30,10 @@ import {
 } from './scultaBridge';
 import { composeStructuredPromptTxt } from '../src/shared/promptWriter';
 import type { ShotGuidanceLevel, StageActorNode } from '../src/types/stage';
+import {
+  buildEditableSceneFromSyncedState,
+  persistEditableShotScene,
+} from './shotPackageStore';
 
 interface SseClient {
   id: string;
@@ -163,6 +167,61 @@ export function zionAgentBridgePlugin(): Plugin {
     return null;
   };
 
+  const resolveHeadlessBrowser = (): { bin: string; glArgs: string[] } | null => {
+    const customBin = process.env.ZION_BROWSER_BIN?.trim();
+    if (customBin && fs.existsSync(customBin)) {
+      return {
+        bin: customBin,
+        glArgs:
+          process.platform === 'win32'
+            ? ['--use-gl=angle', '--use-angle=d3d11']
+            : process.platform === 'darwin'
+            ? ['--use-gl=angle', '--use-angle=metal']
+            : ['--use-gl=angle'],
+      };
+    }
+
+    if (process.platform === 'win32') {
+      const pf86 = process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)';
+      const pf = process.env.ProgramFiles || 'C:\\Program Files';
+      const localApp =
+        process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+      const winCandidates = [
+        // Microsoft Edge is pre-installed on 100% of Windows 10 & Windows 11 PCs
+        path.join(pf86, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(pf, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(localApp, 'Microsoft', 'Edge', 'Application', 'msedge.exe'),
+        path.join(pf, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(pf86, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+        path.join(localApp, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+      ];
+      for (const cand of winCandidates) {
+        if (fs.existsSync(cand)) {
+          return {
+            bin: cand,
+            glArgs: ['--use-gl=angle', '--use-angle=d3d11', '--enable-gpu'],
+          };
+        }
+      }
+      return null;
+    }
+
+    const macCandidates = [
+      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+      '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+      '/Applications/Brave Browser.app/Contents/MacOS/Brave Browser',
+    ];
+    for (const cand of macCandidates) {
+      if (fs.existsSync(cand)) {
+        return {
+          bin: cand,
+          glArgs: ['--use-gl=angle', '--use-angle=metal'],
+        };
+      }
+    }
+    return null;
+  };
+
   const ensureConnectedClient = async (): Promise<SseClient> => {
     const existing = pickRenderClient();
     if (existing) {
@@ -170,12 +229,13 @@ export function zionAgentBridgePlugin(): Plugin {
       return existing;
     }
 
-    // Auto-launch headless Chrome with Apple Silicon Metal WebGL (auto-reaped after 45s idle!)
-    const chromeBin =
-      '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-    if (!fs.existsSync(chromeBin)) {
+    // Auto-launch headless Edge/Chrome with Direct3D11 (Windows) or Apple Silicon Metal (macOS) WebGL (auto-reaped after 45s idle!)
+    const browserSpec = resolveHeadlessBrowser();
+    if (!browserSpec) {
       throw new Error(
-        'No open Zion window and Google Chrome was not found for headless WebGL fallback. Open /Applications/Zion.app or http://127.0.0.1:5179/.'
+        process.platform === 'win32'
+          ? 'No open Zion window and Microsoft Edge / Google Chrome was not found for headless WebGL fallback. Launch Zion.exe or open http://127.0.0.1:5179/.'
+          : 'No open Zion window and Google Chrome was not found for headless WebGL fallback. Open /Applications/Zion.app or http://127.0.0.1:5179/.'
       );
     }
 
@@ -187,16 +247,17 @@ export function zionAgentBridgePlugin(): Plugin {
     );
     fs.mkdirSync(profileDir, { recursive: true });
     headlessProc = spawn(
-      chromeBin,
+      browserSpec.bin,
       [
         '--headless=new',
-        '--use-gl=angle',
-        '--use-angle=metal',
+        ...browserSpec.glArgs,
         '--enable-webgl',
         '--ignore-gpu-blocklist',
         '--renderer-process-limit=1',
         '--disable-extensions',
         '--disable-background-networking',
+        '--disable-background-timer-throttling',
+        '--disable-renderer-backgrounding',
         '--disable-component-update',
         '--disable-sync',
         '--disable-default-apps',
@@ -209,7 +270,7 @@ export function zionAgentBridgePlugin(): Plugin {
           process.env.ZION_BOUND_PORT || process.env.ZION_PORT || 5179
         )}/?headless=1&token=${encodeURIComponent(getOrCreateZionApiToken())}`,
       ],
-      { stdio: 'ignore', detached: false }
+      { stdio: 'ignore', detached: false, windowsHide: true }
     );
     headlessProc.on('exit', () => {
       headlessProc = null;
@@ -227,7 +288,7 @@ export function zionAgentBridgePlugin(): Plugin {
     await new Promise<void>((resolve, reject) => {
       const t = setTimeout(() => {
         reject(new Error('Timed out waiting for headless WebGL renderer to connect'));
-      }, 10000);
+      }, 20000);
       headlessWaiters.push(() => {
         clearTimeout(t);
         resolve();
@@ -1850,7 +1911,43 @@ export function zionAgentBridgePlugin(): Plugin {
             }
           }
 
-          // 5. Write ready-to-run manifest (`zion_clip.json` for camera_space, `happywan_clip.json` for full bundle)
+          // 5. Persist editable 3D shot scene (`00_3D_Shots/<shotName>.zion.json` inside Projects + embedded `editableScene` in manifest!)
+          const authorRole = body.author === 'human' ? 'human' : 'agent';
+          const incomingSceneObj =
+            body.sceneData && typeof body.sceneData === 'object'
+              ? (body.sceneData as Record<string, unknown>)
+              : {};
+          const builtEditableScene = buildEditableSceneFromSyncedState(
+            latestSyncedState,
+            {
+              ...(incomingSceneObj as Partial<import('../src/types/project').SavedShotSceneSidecar>),
+              shotName: cleanShot,
+              guidance: guidanceLevel as ShotGuidanceLevel,
+              actorProxy: actorProxyMode as import('../src/types/stage').ActorProxyMode,
+              controlPack: String(body.controlPack || packMode),
+              generationPrompt:
+                typeof body.generationPrompt === 'string'
+                  ? body.generationPrompt
+                  : undefined,
+              negativePrompt:
+                typeof body.negativePrompt === 'string'
+                  ? body.negativePrompt
+                  : undefined,
+              referenceImages: copiedRefs,
+              lastEditedBy: authorRole,
+            }
+          );
+
+          const persistedScene = persistEditableShotScene({
+            binDirAbs: baseOutDir,
+            shotName: cleanShot,
+            sceneData: builtEditableScene,
+            author: authorRole,
+            promptText: finalPromptText,
+            archiveExistingVideos: false,
+          });
+
+          // 6. Write ready-to-run manifest (`zion_clip.json` for camera_space, `happywan_clip.json` for full bundle)
           const manifestFileName =
             packMode === 'camera_space' ? 'zion_clip.json' : 'happywan_clip.json';
           const clipManifestPath = path.join(clipDir, manifestFileName);
@@ -1867,6 +1964,9 @@ export function zionAgentBridgePlugin(): Plugin {
             guidance: guidanceLevel,
             actorProxy: actorProxyMode,
             shotName: cleanShot,
+            revision: persistedScene.revision,
+            lastEditedBy: authorRole,
+            sceneFilePath: persistedScene.sceneFilePath,
             clipDir,
             primaryMotionVideo:
               isSeedancePack && guidanceLevel === 'full'
@@ -1909,6 +2009,7 @@ export function zionAgentBridgePlugin(): Plugin {
             framesNote,
             cameraDataJsonPath: cameraJsonPath,
             referenceImages: copiedRefs,
+            editableScene: persistedScene.finalScene,
           };
           fs.writeFileSync(
             clipManifestPath,

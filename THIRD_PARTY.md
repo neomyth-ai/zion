@@ -2,7 +2,9 @@
 
 **Zion — 3D Cinema Camera & Previz Lab (NeoMyth.ai)**
 
-Zion bundles zero GPL binaries and zero `libx264` or FFmpeg executables. All H.264 (`.mp4`) and Apple ProRes 422 (`.mov`) video encoding and animatic assembly run directly through macOS system frameworks (`AVFoundation`, `VideoToolbox`, `CoreMedia`, `CoreVideo`, `CoreGraphics`, and `ImageIO`).
+Zion bundles zero GPL binaries and zero `libx264` or FFmpeg executables. All video encoding and animatic assembly run directly through operating-system native media frameworks:
+- **macOS:** Apple `AVFoundation`, `VideoToolbox`, `CoreMedia`, `CoreVideo`, `CoreGraphics`, and `ImageIO` (H.264 `.mp4` and Apple ProRes 422 `.mov`).
+- **Windows 10 & Windows 11:** Microsoft `Media Foundation` (`IMFSinkWriter`, `IMFSourceReader`, `MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS` DXGI hardware acceleration with built-in inbox H.264 MFT fallback).
 
 ---
 
@@ -38,7 +40,16 @@ Zion's macOS shell (`Zion`) and native video encoder (`ZionAVEncoder`) link excl
 
 ---
 
-## 4. Mathematical & Shader Provenance
+## 4. Windows 10 & Windows 11 Native System APIs & Open-Source Rust Crates
+
+Zion's native Windows shell (`Zion.exe`), CLI (`zion.exe`), and Media Foundation video encoder (`ZionAVEncoder.exe`) use Microsoft Windows OS APIs and MIT/Apache-2.0 Rust crates (plus the official MIT-licensed Node.js 20 runtime when bundled in the standalone installer):
+
+- **Microsoft Windows OS Frameworks:** `Media Foundation` (`mfplat.dll`, `mfreadwrite.dll`), `Microsoft Edge WebView2` (Direct3D11 hardware WebGL 2.0), `Desktop Window Manager` (`dwmapi.dll` immersive dark titlebar), `Win32 Job Objects & EcoQoS Power Throttling` (`kernel32.dll`), and `Windows Shell Recycle Bin` (`shell32.dll` `SHFileOperationW`).
+- **Rust Crates (MIT / Apache-2.0):** `tao`, `wry`, `tray-icon`, `windows`, `windows-sys`, `serde`, `serde_json`, `image`, `sha2`, `getrandom`, and `ureq`.
+
+---
+
+## 5. Mathematical & Shader Provenance
 
 All shaders and numerical solvers in `src/three/` and `src/shared/` were written from first principles for Zion using standard published mathematical formulations:
 

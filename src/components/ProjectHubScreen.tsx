@@ -392,7 +392,7 @@ export const ProjectHubScreen: React.FC<ProjectHubScreenProps> = ({
             <div className="hub-brand-copy">
               <div className="hub-brand-row">
                 <strong>ZION</strong>
-                <span className="hub-version-tag">4.1.0</span>
+                <span className="hub-version-tag">4.2.0</span>
               </div>
               <span>3D Cinema Previz Suite</span>
             </div>
@@ -1313,8 +1313,11 @@ export const ProjectHubScreen: React.FC<ProjectHubScreenProps> = ({
               <h3>Move &ldquo;{deletingProject.name}&rdquo; to Trash?</h3>
               <p>
                 This moves the production folder, its bins, and any rendered
-                shots to the macOS Trash. You can restore it from the Trash at
-                any time.
+                shots to the{' '}
+                {typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+                  ? 'Windows Recycle Bin'
+                  : 'macOS Trash'}
+                . You can restore it from the Trash at any time.
               </p>
               <div className="delete-stats-chip">
                 <span>{deletingProject.folderCount} Bins</span>
@@ -1374,7 +1377,7 @@ export const ProjectHubScreen: React.FC<ProjectHubScreenProps> = ({
             <div className="create-modal-header">
               <div>
                 <span className="modal-eyebrow">ABOUT &amp; STUDIO STORAGE</span>
-                <h2>Zion 4.1.0 — Workspace Settings</h2>
+                <h2>Zion 4.2.0 — Workspace Settings</h2>
               </div>
               <button
                 type="button"
@@ -1390,7 +1393,13 @@ export const ProjectHubScreen: React.FC<ProjectHubScreenProps> = ({
               <div className="settings-meta-card">
                 <div className="settings-meta-row">
                   <span>Version</span>
-                  <strong>Zion 4.1.0 (AVFoundation · MCP + Sculta-Pipe Ready)</strong>
+                  <strong>
+                    Zion 4.2.0 (
+                    {typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+                      ? 'Media Foundation DXGI · Direct3D11'
+                      : 'AVFoundation · Metal'}{' '}
+                    · MCP + Sculta-Pipe Ready)
+                  </strong>
                 </div>
                 <div className="settings-meta-row">
                   <span>Resolution Source</span>
@@ -1409,7 +1418,12 @@ export const ProjectHubScreen: React.FC<ProjectHubScreenProps> = ({
               <div className="modal-field-group">
                 <label htmlFor="zion-workspace-root-input">
                   Workspace or Projects Folder Path (saved in{' '}
-                  <code>~/Library/Application Support/Zion/config.json</code>)
+                  <code>
+                    {typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+                      ? '%LOCALAPPDATA%\\Zion\\config.json'
+                      : '~/Library/Application Support/Zion/config.json'}
+                  </code>
+                  )
                 </label>
                 <div className="settings-folder-input-row">
                   <input
@@ -1417,7 +1431,11 @@ export const ProjectHubScreen: React.FC<ProjectHubScreenProps> = ({
                     type="text"
                     value={manualRootInput}
                     onChange={(e) => setManualRootInput(e.target.value)}
-                    placeholder="~/Movies/Zion Camera Lab"
+                    placeholder={
+                      typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+                        ? 'C:\\Users\\Director\\Videos\\Zion Camera Lab'
+                        : '~/Movies/Zion Camera Lab'
+                    }
                   />
                   <button
                     type="button"

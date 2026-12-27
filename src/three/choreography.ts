@@ -218,7 +218,7 @@ function resolveKeyframeWorldFocus(
   return null;
 }
 
-function resolveKeyframeEuler(
+export function resolveKeyframeEuler(
   kf: CameraKeyframe,
   pos: THREE.Vector3,
   actors: StageActorNode[]

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Archive,
   ArrowLeft,
+  Bot,
+  Box,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -13,11 +15,14 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  Layers,
   PlaySquare,
   Plus,
   RotateCcw,
   Search,
   Sparkles,
+  UserCheck,
+  Wand2,
   X,
 } from 'lucide-react';
 import type {
@@ -44,6 +49,7 @@ interface ProjectExplorerModalProps {
     targetFolderRelPath?: string;
     newShotName?: string;
   }) => Promise<void>;
+  onTidyFolder?: (folderRelPath: string) => Promise<void>;
   onLoadTakeSceneInto3D: (take: ProjectTakeItem) => Promise<void>;
   onRevealInFinder: (relPath: string) => void;
   onClose: () => void;
@@ -59,6 +65,18 @@ function formatBytes(bytes: number): string {
   if (!bytes || bytes < 1024) return `${bytes || 0} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function findFolderNode(
+  node: ProjectFolderNode,
+  relPath: string
+): ProjectFolderNode | null {
+  if (node.relPath === relPath) return node;
+  for (const c of node.children) {
+    const found = findFolderNode(c, relPath);
+    if (found) return found;
+  }
+  return null;
 }
 
 function flattenFolders(
@@ -88,6 +106,7 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
   onCreateSubfolder,
   onRenameFolder,
   onTakeAction,
+  onTidyFolder,
   onLoadTakeSceneInto3D,
   onRevealInFinder,
   onClose,
@@ -121,6 +140,9 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
   const [renameTakeVal, setRenameTakeVal] = useState('');
 
   const [selectedTakeId, setSelectedTakeId] = useState<string | null>(null);
+  const [activePreviewPass, setActivePreviewPass] = useState<string | null>(
+    null
+  );
   const [shotQuery, setShotQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [filterMode, setFilterMode] = useState<
@@ -137,21 +159,41 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
   }, [onClose]);
 
   const allFlatFolders = useMemo(() => flattenFolders(rootTree), [rootTree]);
+  const viewingFolderNode = useMemo(
+    () => findFolderNode(rootTree, viewingFolderRel),
+    [rootTree, viewingFolderRel]
+  );
 
   const folderTakes = useMemo(() => {
     const q = shotQuery.trim().toLowerCase();
-    return takes.filter((t) => {
-      if (t.folderRelPath !== viewingFolderRel) return false;
-      if (filterMode === 'approved' && t.status !== 'approved') return false;
-      if (filterMode === 'unreviewed' && t.status !== 'unreviewed') return false;
-      if (filterMode === 'clay' && t.pass !== 'clay') return false;
-      if (filterMode === 'depth' && t.pass !== 'depth') return false;
-      if (q) {
-        const hay = `${t.displayName} ${t.baseName} ${t.promptText || ''}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
+    return takes
+      .filter((t) => {
+        if (t.folderRelPath !== viewingFolderRel) return false;
+        if (filterMode === 'approved' && t.status !== 'approved') return false;
+        if (filterMode === 'unreviewed' && t.status !== 'unreviewed')
+          return false;
+        if (filterMode === 'clay') {
+          const hasClay =
+            t.pass === 'clay' ||
+            t.availablePasses?.some((p) => p.pass === 'clay');
+          if (!hasClay) return false;
+        }
+        if (filterMode === 'depth') {
+          const hasDepth =
+            t.pass === 'depth' ||
+            t.availablePasses?.some((p) => p.pass === 'depth');
+          if (!hasDepth) return false;
+        }
+        if (q) {
+          const hay =
+            `${t.displayName} ${t.baseName} ${t.lensSummary || ''} ${t.promptText || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) =>
+        a.displayName.localeCompare(b.displayName, undefined, { numeric: true })
+      );
   }, [filterMode, shotQuery, takes, viewingFolderRel]);
 
   const inspectedTake = useMemo(() => {
@@ -160,6 +202,25 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
       folderTakes.find((t) => t.id === selectedTakeId) ?? folderTakes[0] ?? null
     );
   }, [folderTakes, selectedTakeId]);
+
+  useEffect(() => {
+    setActivePreviewPass(null);
+  }, [inspectedTake?.id]);
+
+  const activeMonitorVideoUrl = useMemo(() => {
+    if (!inspectedTake) return '';
+    if (
+      activePreviewPass &&
+      inspectedTake.availablePasses &&
+      inspectedTake.availablePasses.length > 0
+    ) {
+      const found = inspectedTake.availablePasses.find(
+        (p) => p.pass === activePreviewPass
+      );
+      if (found) return found.mediaUrl;
+    }
+    return inspectedTake.mediaUrl;
+  }, [activePreviewPass, inspectedTake]);
 
   const toggleExpand = (relPath: string) => {
     setExpandedPaths((prev) => {
@@ -402,6 +463,8 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
         .join(' / ')
     : 'Production Root';
 
+  const looseCount = viewingFolderNode?.looseLegacyFileCount ?? 0;
+
   return (
     <div className="explorer-modal-overlay" onClick={onClose}>
       <div
@@ -443,6 +506,24 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
 
           <div className="explorer-header-actions">
             {busyMsg && <span className="busy-pill">{busyMsg}</span>}
+            {looseCount > 0 && onTidyFolder && (
+              <button
+                type="button"
+                className="mini-action-btn"
+                title="Organize loose legacy MP4/JSON/TXT files in this bin into clean one-folder-per-shot packages"
+                onClick={async () => {
+                  setBusyMsg(`Organizing ${looseCount} loose file(s)...`);
+                  try {
+                    await onTidyFolder(viewingFolderRel);
+                  } finally {
+                    setBusyMsg(null);
+                  }
+                }}
+              >
+                <Wand2 size={13} /> Tidy {looseCount} Loose File
+                {looseCount === 1 ? '' : 's'}
+              </button>
+            )}
             <button
               type="button"
               className="mini-action-btn"
@@ -495,7 +576,7 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
             <div className="tree-scroll-area">{renderFolderNode(rootTree, 0)}</div>
           </aside>
 
-          {/* PANE 2: VISUAL SHOT & TAKE GALLERY */}
+          {/* PANE 2: VISUAL SHOT & TAKE GALLERY (1 CLEAN CARD PER SHOT!) */}
           <section className="explorer-takes-pane">
             <div className="takes-pane-header">
               <div className="breadcrumb-group">
@@ -558,12 +639,12 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                 <strong>
                   {isViewingNotGood
                     ? 'No Outtakes in This Bin'
-                    : 'No Rendered Shots in This Bin Yet'}
+                    : 'No Shots in This Bin Yet'}
                 </strong>
                 <p>
                   {isViewingNotGood
-                    ? 'Unapproved takes moved to Outtakes stay safely archived here without cluttering your active episode selects.'
-                    : 'Block a camera move in the 3D Stage and click Export MP4 — every render, prompt, and 3D scene sidecar lands right here.'}
+                    ? 'Unapproved shots moved to Outtakes stay safely archived here without cluttering your active episode selects.'
+                    : 'Block a shot in the 3D Stage (or let Claude/MCP build a sequence) — every shot is neatly packaged into its own clean folder with an editable 3D scene.'}
                 </p>
                 <div className="empty-cta-row">
                   {!isViewingNotGood && (
@@ -595,6 +676,8 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
               <div className="takes-grid">
                 {folderTakes.map((take) => {
                   const isSelected = inspectedTake?.id === take.id;
+                  const passCount = take.availablePasses?.length ?? 1;
+                  const isHuman = take.lastEditedBy === 'human';
                   return (
                     <article
                       key={take.id}
@@ -615,13 +698,24 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                       }}
                     >
                       <div className="take-video-wrap">
-                        <video
-                          src={take.mediaUrl}
-                          muted
-                          loop
-                          playsInline
-                          preload="metadata"
-                        />
+                        {take.hasVideo !== false && take.mediaUrl ? (
+                          <video
+                            src={take.mediaUrl}
+                            muted
+                            loop
+                            playsInline
+                            preload="metadata"
+                          />
+                        ) : (
+                          <div className="draft-3d-placeholder">
+                            <Box size={22} />
+                            <span>3D Shot Scene Ready</span>
+                            <small>
+                              {take.lensSummary || '35mm'} · Click Edit 3D to
+                              preview or render
+                            </small>
+                          </div>
+                        )}
                         <div className="take-overlay-badges">
                           <span className={`status-pill ${take.status}`}>
                             {take.status === 'approved'
@@ -631,24 +725,75 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                               : 'REVIEW'}
                           </span>
                           <span className="pass-pill">
-                            {take.pass.toUpperCase()}
-                            {take.fps ? ` · ${take.fps}FPS` : ''}
+                            {take.isShotPackage && passCount > 1
+                              ? `${passCount} PASSES`
+                              : take.hasVideo === false
+                              ? '3D DRAFT'
+                              : `${take.pass.toUpperCase()}${
+                                  take.fps ? ` · ${take.fps}FPS` : ''
+                                }`}
                           </span>
                         </div>
                       </div>
 
                       <div className="take-card-body">
                         <div className="take-title-row">
-                          <strong title={take.baseName}>{take.displayName}</strong>
-                          <span className="take-size-meta">
-                            {formatBytes(take.sizeBytes)}
-                          </span>
+                          <strong title={take.baseName}>
+                            {take.displayName}
+                          </strong>
+                          {take.isShotPackage ? (
+                            <span
+                              className={`shot-author-badge ${
+                                isHuman ? 'human' : 'agent'
+                              }`}
+                            >
+                              {isHuman ? (
+                                <UserCheck size={10} />
+                              ) : (
+                                <Bot size={10} />
+                              )}
+                              v{take.revision ?? 1}{' '}
+                              {isHuman ? 'Edited' : 'AI'}
+                            </span>
+                          ) : (
+                            <span className="take-size-meta">
+                              {formatBytes(take.sizeBytes)}
+                            </span>
+                          )}
                         </div>
+
+                        {(take.lensSummary || take.guidance) && (
+                          <div className="take-submeta-row">
+                            {take.lensSummary && (
+                              <span>{take.lensSummary}</span>
+                            )}
+                            {take.durationSec && (
+                              <span>{take.durationSec.toFixed(1)}s</span>
+                            )}
+                            {take.guidance && (
+                              <span>{take.guidance.toUpperCase()}</span>
+                            )}
+                          </div>
+                        )}
 
                         <div
                           className="take-actions-row"
                           onClick={(e) => e.stopPropagation()}
                         >
+                          {take.hasSceneSidecar && (
+                            <button
+                              type="button"
+                              className="reopen-3d-btn"
+                              title="Open this shot in the 3D Stage to edit camera angles, lenses, lighting & blocking"
+                              onClick={async () => {
+                                await onLoadTakeSceneInto3D(take);
+                                onClose();
+                              }}
+                            >
+                              <PlaySquare size={11} /> Edit 3D
+                            </button>
+                          )}
+
                           <button
                             type="button"
                             className={`approve-btn ${
@@ -672,7 +817,7 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                             )}
                           </button>
 
-                          {take.status !== 'not_good' ? (
+                          {take.status !== 'not_good' && (
                             <button
                               type="button"
                               className="reject-ng-btn"
@@ -682,23 +827,10 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                                   action: 'unapprove_to_not_good',
                                 })
                               }
-                              title="Move take to Outtakes bin"
+                              title="Move shot package to Outtakes bin"
                             >
-                              <Archive size={11} /> Outtake
+                              <Archive size={11} />
                             </button>
-                          ) : (
-                            take.hasSceneSidecar && (
-                              <button
-                                type="button"
-                                className="reopen-3d-btn"
-                                onClick={async () => {
-                                  await onLoadTakeSceneInto3D(take);
-                                  onClose();
-                                }}
-                              >
-                                <PlaySquare size={11} /> 3D Stage
-                              </button>
-                            )
                           )}
                         </div>
                       </div>
@@ -713,15 +845,47 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
           {inspectedTake && (
             <aside className="explorer-detail-pane">
               <div className="detail-video-monitor">
-                <video
-                  key={inspectedTake.mediaUrl}
-                  src={inspectedTake.mediaUrl}
-                  controls
-                  loop
-                  playsInline
-                  preload="metadata"
-                />
+                {inspectedTake.hasVideo !== false && activeMonitorVideoUrl ? (
+                  <video
+                    key={activeMonitorVideoUrl}
+                    src={activeMonitorVideoUrl}
+                    controls
+                    loop
+                    playsInline
+                    preload="metadata"
+                  />
+                ) : (
+                  <div className="draft-3d-placeholder" style={{ height: 180 }}>
+                    <Box size={26} />
+                    <span>3D Shot Draft ({inspectedTake.displayName})</span>
+                    <small>Open in 3D Stage to tweak or render video passes</small>
+                  </div>
+                )}
               </div>
+
+              {/* MULTI-PASS SWITCHER FOR GROUPED SHOT PACKAGES */}
+              {inspectedTake.availablePasses &&
+                inspectedTake.availablePasses.length > 1 && (
+                  <div className="detail-pass-switcher">
+                    <span>
+                      <Layers size={11} /> PASSES:
+                    </span>
+                    {inspectedTake.availablePasses.map((p) => {
+                      const isCur =
+                        (activePreviewPass || inspectedTake.pass) === p.pass;
+                      return (
+                        <button
+                          key={p.mp4RelPath}
+                          type="button"
+                          className={`mini-pill ${isCur ? 'active' : ''}`}
+                          onClick={() => setActivePreviewPass(p.pass)}
+                        >
+                          {p.pass.toUpperCase()}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
               <div className="detail-meta-block">
                 {renamingTakeId === inspectedTake.id ? (
@@ -761,10 +925,12 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                     <button
                       type="button"
                       className="mark-icon-btn"
-                      title="Rename shot"
+                      title="Rename shot folder & 3D scene"
                       onClick={() => {
                         setRenamingTakeId(inspectedTake.id);
-                        setRenameTakeVal(inspectedTake.baseName);
+                        setRenameTakeVal(
+                          inspectedTake.shotName || inspectedTake.baseName
+                        );
                       }}
                     >
                       <Edit3 size={13} />
@@ -773,9 +939,24 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                 )}
 
                 <div className="detail-specs-pills">
-                  <span className="table-pill">
-                    {inspectedTake.pass.toUpperCase()} PASS
-                  </span>
+                  {inspectedTake.isShotPackage && (
+                    <span className="table-pill">
+                      v{inspectedTake.revision ?? 1} ·{' '}
+                      {inspectedTake.lastEditedBy === 'human'
+                        ? 'DIRECTOR EDIT'
+                        : 'AI BUILT'}
+                    </span>
+                  )}
+                  {inspectedTake.lensSummary && (
+                    <span className="table-pill">
+                      {inspectedTake.lensSummary}
+                    </span>
+                  )}
+                  {inspectedTake.guidance && (
+                    <span className="table-pill">
+                      {inspectedTake.guidance.toUpperCase()}
+                    </span>
+                  )}
                   {inspectedTake.fps && (
                     <span className="table-pill">{inspectedTake.fps} FPS</span>
                   )}
@@ -794,7 +975,7 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                     }}
                   >
                     <PlaySquare size={14} />
-                    <span>Open 3D Scene in Stage</span>
+                    <span>Edit Shot in 3D Stage (Angles, Lens, Lights)</span>
                   </button>
                 )}
 
@@ -864,17 +1045,32 @@ export const ProjectExplorerModal: React.FC<ProjectExplorerModalProps> = ({
                   <button
                     type="button"
                     className="icon-action-btn"
-                    title="Reveal file in Finder"
-                    onClick={() => onRevealInFinder(inspectedTake.mp4RelPath)}
+                    title="Reveal organized shot folder in Finder"
+                    onClick={() =>
+                      onRevealInFinder(
+                        inspectedTake.shotPackageRelPath ||
+                          inspectedTake.mp4RelPath
+                      )
+                    }
                   >
                     <ExternalLink size={13} />
                   </button>
                 </div>
 
+                {inspectedTake.shotPackageRelPath && (
+                  <div className="organized-path-hint">
+                    <code>{inspectedTake.shotPackageRelPath}/</code> +{' '}
+                    <code>
+                      00_3D_Shots/{inspectedTake.shotName || inspectedTake.displayName}
+                      .zion.json
+                    </code>
+                  </div>
+                )}
+
                 {inspectedTake.promptText && (
                   <div className="detail-prompt-box">
                     <div className="detail-prompt-head">
-                      <span>AI VIDEO CAMERA PROMPT</span>
+                      <span>AI VIDEO CAMERA &amp; SCENE PROMPT</span>
                       <button
                         type="button"
                         className="mini-pill"

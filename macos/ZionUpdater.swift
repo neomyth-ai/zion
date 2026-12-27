@@ -424,7 +424,7 @@ final class ZionUpdater {
             let currentVersion = flag("--current-version")
                 ?? readBundleShortVersion(appURL: targetAppURL)
                 ?? (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
-                ?? "4.1.0"
+                ?? "4.2.0"
             let channel = flag("--channel")
                 ?? ProcessInfo.processInfo.environment["ZION_UPDATE_CHANNEL"]
                 ?? "stable"

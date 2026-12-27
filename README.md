@@ -1,22 +1,24 @@
 <div align="center">
-  <img src="docs/assets/app-icon.png" width="118" alt="Zion 4.1.0 Production App Icon" />
+  <img src="docs/assets/app-icon.png" width="118" alt="Zion 4.2.0 Production App Icon" />
   <h1>Zion</h1>
-  <p><strong>The Native macOS 3D Cinema Camera, Set-Blocking &amp; Guidance-Aware Previz Studio for AI Filmmakers &amp; AI Agents — created by <a href="https://github.com/neomyth-ai">NeoMyth.ai</a></strong></p>
+  <p><strong>The Native macOS &amp; Windows 3D Cinema Camera, Set-Blocking &amp; Guidance-Aware Previz Studio for AI Filmmakers &amp; AI Agents — created by <a href="https://github.com/neomyth-ai">NeoMyth.ai</a></strong></p>
 
   <p>
-    <a href="https://github.com/neomyth-ai/zion/releases/download/v4.1.0/Zion-4.1.0-macOS.dmg">
-      <img src="https://img.shields.io/badge/Download%20v4.1.0-Apple%20Silicon%20DMG%20(2.1%20MB)-FF7A1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Zion v4.1.0 Apple Silicon DMG" />
+    <a href="https://github.com/neomyth-ai/zion/releases/download/v4.2.0/Zion-4.2.0-macOS.dmg">
+      <img src="https://img.shields.io/badge/Download%20v4.2.0-macOS%20Apple%20Silicon%20DMG%20(2.1%20MB)-FF7A1A?style=for-the-badge&logo=apple&logoColor=white" alt="Download Zion v4.2.0 macOS Apple Silicon DMG" />
     </a>
-    <a href="https://github.com/neomyth-ai/zion/releases/tag/v4.1.0">
-      <img src="https://img.shields.io/badge/Release-v4.1.0%20Latest-3B82F6?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Release v4.1.0" />
+    <a href="https://github.com/neomyth-ai/zion/releases/download/v4.2.0/Zion-Setup-4.2.0-Windows-x64.exe">
+      <img src="https://img.shields.io/badge/Download%20v4.2.0-Windows%2010%2F11%20Installer%20(.exe)-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Download Zion v4.2.0 Windows 10/11 x64 Installer" />
     </a>
     <a href="https://github.com/neomyth-ai/zion/releases/latest/download/Zion_Launch_Film_1080p.mp4">
       <img src="https://img.shields.io/badge/%E2%96%B6%20Watch%20Launch%20Film-1080p%20HD%20With%20Sound-0284C7?style=for-the-badge" alt="Watch 1080p HD Launch Film With Sound" />
     </a>
-    <img src="https://img.shields.io/badge/macOS-13.0%2B%20(Apple%20Silicon)-0F172A?style=for-the-badge" alt="macOS 13+ Apple Silicon" />
-    <img src="https://img.shields.io/badge/Footprint-2.1%20MB%20%C2%B7%200.0%25%20Idle%20CPU-10B981?style=for-the-badge" alt="2.1 MB Native Swift · 0.0% Idle CPU" />
+    <a href="https://github.com/neomyth-ai/zion/releases/tag/v4.2.0">
+      <img src="https://img.shields.io/badge/Release-v4.2.0%20(macOS%20%2B%20Windows%20x64%2FARM64)-3B82F6?style=for-the-badge&logo=github&logoColor=white" alt="GitHub Release v4.2.0" />
+    </a>
+    <img src="https://img.shields.io/badge/Idle%20Footprint-0.0%25%20CPU%20%C2%B7%20EcoQoS%20%26%20App%20Nap-10B981?style=for-the-badge" alt="0.0% Idle CPU · Windows 11 EcoQoS & macOS App Nap" />
     <img src="https://img.shields.io/badge/AI%20Co--Director-11%20MCP%20Tools%20%2B%20Sculta--Pipe-8B5CF6?style=for-the-badge" alt="11 Native MCP Tools + Sculta-Pipe CAD/3D" />
-    <img src="https://img.shields.io/badge/Encoder-Apple%20AVFoundation%20H.264%20%26%20ProRes%20422-F59E0B?style=for-the-badge" alt="Licence-Clean Apple AVFoundation Encoder" />
+    <img src="https://img.shields.io/badge/Hardware%20Encoders-AVFoundation%20%26%20Media%20Foundation%20H.264-F59E0B?style=for-the-badge" alt="Licence-Clean Apple AVFoundation & Microsoft Media Foundation Encoders" />
   </p>
 </div>
 
@@ -38,7 +40,7 @@
 
 Text prompts guess multi-beat camera timing, focal-length parallax, stabilization weight, and 180° spatial continuity — while handing a raw 3D clay mannequin video directly to an AI video model causes stiff "puppet face" acting on close-ups.
 
-**Zion `4.1.0`** gives both **AI Filmmakers** and **AI Agents (Claude, Gemini, Cursor)** a playable **AAA-game 3D cinema camera studio** inside a **`2.1 MB` native macOS app** (`0.0%` idle CPU/GPU, zero Electron bloat, zero GPL dependencies):
+**Zion `4.2.0`** gives both **AI Filmmakers** and **AI Agents (Claude, Gemini, Cursor)** a playable **AAA-game 3D cinema camera studio** inside featherlight **native macOS (Apple Silicon Metal + AVFoundation)** and **native Windows 10/11 (x64 & ARM64 Direct3D11 + Media Foundation + EcoQoS)** desktop apps (`0.0%` idle CPU/GPU, zero Electron bloat, zero GPL dependencies) — with **bi-directional Agent ↔ Director shot editing** so you can jump into any AI-built shot and tweak camera angles, lenses, rack-focus, and 3D lighting live:
 
 > **The Core Previz Law:** *Previz decides where the camera is and where people stand. Your prompt and reference stills decide how they act.*
 
@@ -84,19 +86,24 @@ Connect **Claude Desktop, Claude Code, Gemini, or Cursor** in one command (`zion
 
 ## Install & Quick Start
 
-### Option A — Standalone macOS App (`2.1 MB` DMG · Recommended)
-1. Download **[`Zion-4.1.0-macOS.dmg`](https://github.com/neomyth-ai/zion/releases/download/v4.1.0/Zion-4.1.0-macOS.dmg)** and drag **Zion** to **Applications**.
+### Option A — Standalone macOS App (`2.1 MB` DMG · Apple Silicon)
+1. Download **[`Zion-4.2.0-macOS.dmg`](https://github.com/neomyth-ai/zion/releases/download/v4.2.0/Zion-4.2.0-macOS.dmg)** and drag **Zion** to **Applications**.
 2. *First launch on macOS:* If Gatekeeper prompts on an ad-hoc build, open **System Settings → Privacy & Security → Open Anyway** once.
 3. Connect Claude / MCP agents anytime from the menu bar: **Zion → Connect an AI Agent…** (or **Install Command-Line Tool…**).
 
-### Option B — Build & Run from Source
-Zion keeps `node_modules` in an external local cache (`~/.cache/zion-deps/node_modules`) so cloud-synced folders stay light and reproducible on any Mac:
+### Option B — Standalone Windows 10 / Windows 11 App (`x64` Installer & `x64` / `ARM64` Portable)
+1. Download **[`Zion-Setup-4.2.0-Windows-x64.exe`](https://github.com/neomyth-ai/zion/releases/download/v4.2.0/Zion-Setup-4.2.0-Windows-x64.exe)** (or portable **[`Zion-4.2.0-Windows-x64-Portable.zip`](https://github.com/neomyth-ai/zion/releases/download/v4.2.0/Zion-4.2.0-Windows-x64-Portable.zip)** / **[`Zion-4.2.0-Windows-arm64-Portable.zip`](https://github.com/neomyth-ai/zion/releases/download/v4.2.0/Zion-4.2.0-Windows-arm64-Portable.zip)**).
+2. Zero external prerequisites required — uses Windows 10/11's built-in **Microsoft Edge WebView2 Direct3D11** GPU engine, **Microsoft Media Foundation** hardware DXGI H.264 encoder, **Windows 11 EcoQoS** `0.0%` idle efficiency mode, and a bundled portable Node 20 server runtime.
+3. Right-click the **Zion System Tray icon → Connect AI Agent (Claude Desktop MCP)…** (or run `zion connect-agent` in PowerShell).
+
+### Option C — Build & Run from Source
+Zion works cross-platform on macOS and Windows (`npm run build` uses `scripts/build-cross-platform.mjs`):
 
 ```bash
-./scripts/setup.sh
+./scripts/setup.sh   # macOS external ~/.cache/zion-deps setup (or `npm install` on Windows)
 npm run dev          # Live studio at http://127.0.0.1:5179
-npm run build:dmg    # Build signed Zion.app + Zion-4.1.0-macOS.dmg
-npm test             # Run all 16 golden regression suites
+npm run build:dmg    # macOS: Build signed Zion.app + Zion-4.2.0-macOS.dmg
+npm test             # Run all 17 P0 golden regression suites
 ```
 
 ### Connect to Claude Code / Terminal CLI
