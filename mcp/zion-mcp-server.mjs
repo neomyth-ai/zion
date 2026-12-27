@@ -2866,11 +2866,13 @@ async function handleRpcRequest(msg) {
   const { id, method, params } = msg;
 
   if (method === '__zion_eof__') {
-    await new Promise((r) => activeOutputStream.write('', () => r()));
+    setTimeout(() => process.exit(0), 60).unref();
     if (activeOutputStream !== process.stdout && typeof activeOutputStream.end === 'function') {
-      await new Promise((r) => activeOutputStream.end(() => r()));
+      activeOutputStream.end(() => process.exit(0));
+    } else {
+      activeOutputStream.write('', () => process.exit(0));
     }
-    process.exit(0);
+    return;
   }
 
   if (id === undefined || id === null) return;
@@ -3147,16 +3149,19 @@ function handleStdinClosed() {
 }
 
 if (tcpRelayPort > 0) {
-  const sock = net.createConnection({ host: '127.0.0.1', port: tcpRelayPort }, () => {
-    if (tcpRelayToken) {
-      sock.write(`ZION_HELLO ${tcpRelayToken}\n`);
+  const sock = net.createConnection(
+    { host: '127.0.0.1', port: tcpRelayPort, allowHalfOpen: true },
+    () => {
+      if (tcpRelayToken) {
+        sock.write(`ZION_HELLO ${tcpRelayToken}\n`);
+      }
     }
-  });
+  );
   sock.setNoDelay(true);
   activeOutputStream = sock;
   sock.on('data', onIncomingChunk);
   sock.on('end', handleStdinClosed);
-  sock.on('close', handleStdinClosed);
+  sock.on('close', () => process.exit(0));
   sock.on('error', () => process.exit(1));
 } else {
   process.stdin.on('data', onIncomingChunk);
