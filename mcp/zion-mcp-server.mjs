@@ -2860,6 +2860,11 @@ async function handleRpcRequest(msg) {
   if (!msg || typeof msg !== 'object') return;
   const { id, method, params } = msg;
 
+  if (method === '__zion_eof__') {
+    await new Promise((r) => process.stdout.write('', () => r()));
+    process.exit(0);
+  }
+
   if (id === undefined || id === null) return;
 
   try {

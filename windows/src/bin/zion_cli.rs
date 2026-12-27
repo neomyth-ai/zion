@@ -242,7 +242,10 @@ mod win_stdio_relay {
                         break;
                     }
                 }
-                drop(child_stdin); // Signals clean EOF to node.exe zion-mcp-server.mjs!
+                // Explicitly notify node.exe of stdin EOF in-band so Windows anonymous pipes (nodejs/node#35997) exit cleanly after draining queued RPCs
+                let _ = child_stdin.write_all(b"\n{\"jsonrpc\":\"2.0\",\"method\":\"__zion_eof__\"}\n");
+                let _ = child_stdin.flush();
+                drop(child_stdin);
                 if !ev.is_null() {
                     let _ = CloseHandle(ev);
                 }

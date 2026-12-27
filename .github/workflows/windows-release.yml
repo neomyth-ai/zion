@@ -210,14 +210,24 @@ jobs:
           Write-Host "zion.exe --version => $ver"
           if ($ver -ne "4.2.0") { throw "Expected zion.exe version 4.2.0, got $ver" }
 
-          # 1. Verify zion.exe --mcp over PowerShell synchronous pipe
-          $mcpInput = @(
-            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}'
-            '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
-          ) -join "`n"
-          $psMcpRaw = $mcpInput | & $cli --mcp | Out-String
+          # 1. Verify zion.exe --mcp over PowerShell synchronous pipe (with strict 15s job timeout)
+          $psJob = Start-Job -ScriptBlock {
+            param($cliPath)
+            $inStr = @(
+              '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}'
+              '{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}'
+            ) -join "`n"
+            $inStr | & $cliPath --mcp | Out-String
+          } -ArgumentList $cli
+          if (-not (Wait-Job $psJob -Timeout 15)) {
+            Stop-Job $psJob -ErrorAction SilentlyContinue
+            throw "Timed out (15s) on PowerShell pipe zion.exe --mcp"
+          }
+          $psMcpRaw = Receive-Job $psJob | Out-String
+          Remove-Job $psJob -Force -ErrorAction SilentlyContinue
           $psLines = @($psMcpRaw -split "`r?`n" | Where-Object { $_.Trim() -ne "" })
           if ($psLines.Count -lt 2) { throw "PowerShell pipe zion.exe --mcp failed: $psMcpRaw" }
+          Write-Host "Verified PowerShell pipe zion.exe --mcp returned $($psLines.Count) JSON-RPC lines cleanly!"
 
           # 2. Verify zion.exe --mcp over Node child_process FILE_FLAG_OVERLAPPED stdio (Claude Desktop & Cursor transport)
           $mcpVerifyJs = @'
