@@ -1,16 +1,18 @@
 //! `zion.exe` — Native Windows CLI & `--mcp` Stdio Forwarder for Zion 4.2.0
 //!
 //! Resolves the bundled portable Node.js runtime (`<InstallDir>\runtime\node.exe`) or system
-//! `node.exe` and forwards arguments + stdio transparently to `cli\zion.mjs` or `mcp\zion-mcp-server.mjs`.
+//! `node.exe` and forwards arguments transparently to `cli\zion.mjs` or `mcp\zion-mcp-server.mjs`.
 //!
-//! Includes a universal Win32 synchronous + `FILE_FLAG_OVERLAPPED` stdio pipe relay for `--mcp`
-//! so `zion.exe --mcp` works seamlessly whether spawned by Claude Desktop / Cursor / Node (`libuv`
-//! overlapped named pipes) or PowerShell / CMD (synchronous anonymous pipes).
+//! For `--mcp`, bridges `zion.exe`'s own Win32 `STD_INPUT_HANDLE` / `STD_OUTPUT_HANDLE` (supporting
+//! both synchronous PowerShell/CMD pipes and `FILE_FLAG_OVERLAPPED` Node/Electron pipes) to
+//! `zion-mcp-server.mjs` over an authenticated ephemeral `127.0.0.1` loopback TCP socket, completely
+//! bypassing Windows `CreateProcessW` `fd 0` `libuv` pipe-inheritance bugs (`nodejs/node#35997`).
 
-#[cfg(not(windows))]
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 fn resolve_exe_dir() -> PathBuf {
     std::env::current_exe()
@@ -51,7 +53,11 @@ fn resolve_node_exe(install_root: &Path) -> PathBuf {
             return c;
         }
     }
-    PathBuf::from("node.exe")
+    if cfg!(windows) {
+        PathBuf::from("node.exe")
+    } else {
+        PathBuf::from("node")
+    }
 }
 
 fn resolve_script_path(install_root: &Path, is_mcp: bool) -> Result<PathBuf, String> {
@@ -95,11 +101,9 @@ fn resolve_script_path(install_root: &Path, is_mcp: bool) -> Result<PathBuf, Str
 }
 
 #[cfg(windows)]
-mod win_stdio_relay {
-    use std::io::{Read, Write};
-    use std::process::{ChildStdin, ChildStdout};
+mod win_stdio_io {
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER,
+        GetLastError, ERROR_BROKEN_PIPE, ERROR_HANDLE_EOF, ERROR_INVALID_PARAMETER,
         ERROR_IO_PENDING, ERROR_NO_DATA, INVALID_HANDLE_VALUE,
     };
     use windows_sys::Win32::Storage::FileSystem::{ReadFile, WriteFile};
@@ -107,11 +111,12 @@ mod win_stdio_relay {
         GetStdHandle, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
     };
     use windows_sys::Win32::System::IO::{GetOverlappedResult, OVERLAPPED};
-    use windows_sys::Win32::System::Threading::{CreateEventW, ResetEvent};
+    use windows_sys::Win32::System::Threading::ResetEvent;
 
-    /// Reads from `STD_INPUT_HANDLE` transparently supporting both synchronous pipes/consoles
-    /// AND `FILE_FLAG_OVERLAPPED` named pipes created by Node.js / Electron MCP hosts.
-    fn read_parent_stdin(buf: &mut [u8], event_handle: *mut core::ffi::c_void) -> Result<usize, u32> {
+    pub fn read_parent_stdin(
+        buf: &mut [u8],
+        event_handle: *mut core::ffi::c_void,
+    ) -> Result<usize, u32> {
         unsafe {
             let h = GetStdHandle(STD_INPUT_HANDLE);
             if h.is_null() || h == INVALID_HANDLE_VALUE {
@@ -136,7 +141,6 @@ mod win_stdio_relay {
                 return Err(err);
             }
 
-            // Handle was opened with FILE_FLAG_OVERLAPPED (e.g. spawned by Node/Electron libuv)
             let _ = ResetEvent(event_handle);
             let mut ov: OVERLAPPED = std::mem::zeroed();
             ov.hEvent = event_handle;
@@ -170,8 +174,7 @@ mod win_stdio_relay {
         }
     }
 
-    /// Writes all bytes to `STD_OUTPUT_HANDLE` supporting both synchronous and `FILE_FLAG_OVERLAPPED` handles.
-    fn write_parent_stdout_all(
+    pub fn write_parent_stdout_all(
         mut data: &[u8],
         event_handle: *mut core::ffi::c_void,
     ) -> Result<(), u32> {
@@ -227,54 +230,136 @@ mod win_stdio_relay {
             Ok(())
         }
     }
+}
 
-    pub fn pump_mcp_stdio(mut child_stdin: ChildStdin, mut child_stdout: ChildStdout) {
-        std::thread::Builder::new()
-            .name("zion-mcp-stdin".into())
-            .spawn(move || unsafe {
+fn run_mcp_over_loopback_tcp(mut cmd: Command, node_bin: &Path) -> ! {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap_or_else(|e| {
+        eprintln!("zion --mcp error: Failed binding ephemeral loopback port: {e}");
+        std::process::exit(1);
+    });
+    let port = listener.local_addr().unwrap().port();
+
+    let mut secret_bytes = [0u8; 16];
+    let _ = getrandom::getrandom(&mut secret_bytes);
+    let secret: String = secret_bytes.iter().map(|b| format!("{b:02x}")).collect();
+
+    cmd.env("ZION_MCP_STDIO_TCP_PORT", port.to_string())
+        .env("ZION_MCP_STDIO_TCP_TOKEN", &secret)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit());
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = cmd.spawn().unwrap_or_else(|e| {
+        eprintln!(
+            "zion --mcp error: Failed launching Node MCP runtime ({}): {e}",
+            node_bin.display()
+        );
+        std::process::exit(1);
+    });
+
+    let _ = listener.set_nonblocking(false);
+    let (stream, _) = match listener.accept() {
+        Ok(pair) => pair,
+        Err(e) => {
+            eprintln!("zion --mcp error: Loopback handshake failed: {e}");
+            let _ = child.kill();
+            std::process::exit(1);
+        }
+    };
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+
+    let mut reader = BufReader::new(stream.try_clone().expect("clone tcp stream"));
+    let mut hello_line = String::new();
+    if reader.read_line(&mut hello_line).is_err()
+        || hello_line.trim() != format!("ZION_HELLO {secret}")
+    {
+        eprintln!("zion --mcp error: Invalid loopback handshake from Node MCP worker");
+        let _ = child.kill();
+        std::process::exit(1);
+    }
+    let _ = reader.get_ref().set_read_timeout(None);
+
+    let mut write_sock = stream;
+
+    // Pump parent stdin -> TCP socket -> node.exe
+    std::thread::Builder::new()
+        .name("zion-mcp-in".into())
+        .spawn(move || {
+            #[cfg(windows)]
+            unsafe {
+                use windows_sys::Win32::Foundation::CloseHandle;
+                use windows_sys::Win32::System::Threading::CreateEventW;
                 let ev = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
                 let mut buf = [0u8; 16 * 1024];
-                while let Ok(n) = read_parent_stdin(&mut buf, ev) {
+                while let Ok(n) = win_stdio_io::read_parent_stdin(&mut buf, ev) {
                     if n == 0 {
                         break;
                     }
-                    if child_stdin.write_all(&buf[..n]).is_err() || child_stdin.flush().is_err() {
-                        break;
-                    }
-                }
-                // Explicitly notify node.exe of stdin EOF in-band so Windows anonymous pipes (nodejs/node#35997) exit cleanly after draining queued RPCs
-                let _ = child_stdin.write_all(b"\n{\"jsonrpc\":\"2.0\",\"method\":\"__zion_eof__\"}\n");
-                let _ = child_stdin.flush();
-                drop(child_stdin);
-                if !ev.is_null() {
-                    let _ = CloseHandle(ev);
-                }
-            })
-            .ok();
-
-        let out_join = std::thread::Builder::new()
-            .name("zion-mcp-stdout".into())
-            .spawn(move || unsafe {
-                let ev = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
-                let mut buf = [0u8; 32 * 1024];
-                while let Ok(n) = child_stdout.read(&mut buf) {
-                    if n == 0 {
-                        break;
-                    }
-                    if write_parent_stdout_all(&buf[..n], ev).is_err() {
+                    if write_sock.write_all(&buf[..n]).is_err() || write_sock.flush().is_err() {
                         break;
                     }
                 }
                 if !ev.is_null() {
                     let _ = CloseHandle(ev);
                 }
-            })
-            .ok();
+            }
+            #[cfg(not(windows))]
+            {
+                let mut stdin = std::io::stdin();
+                let mut buf = [0u8; 16 * 1024];
+                while let Ok(n) = stdin.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    if write_sock.write_all(&buf[..n]).is_err() || write_sock.flush().is_err() {
+                        break;
+                    }
+                }
+            }
+            let _ = write_sock.write_all(b"\n{\"jsonrpc\":\"2.0\",\"method\":\"__zion_eof__\"}\n");
+            let _ = write_sock.flush();
+            let _ = write_sock.shutdown(Shutdown::Write);
+        })
+        .ok();
 
-        if let Some(h) = out_join {
-            let _ = h.join();
+    // Pump node.exe TCP socket -> parent stdout
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        use windows_sys::Win32::System::Threading::CreateEventW;
+        let ev = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+        let mut buf = [0u8; 32 * 1024];
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if win_stdio_io::write_parent_stdout_all(&buf[..n], ev).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        if !ev.is_null() {
+            let _ = CloseHandle(ev);
         }
     }
+    #[cfg(not(windows))]
+    {
+        let mut stdout = std::io::stdout();
+        let _ = std::io::copy(&mut reader, &mut stdout);
+        let _ = stdout.flush();
+    }
+
+    let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(0);
+    std::process::exit(code);
 }
 
 fn main() {
@@ -309,45 +394,7 @@ fn main() {
     }
 
     if is_mcp {
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit());
-
-        let mut child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(err) => {
-                eprintln!(
-                    "zion error: Failed launching Node MCP runtime ({}): {err}",
-                    node_bin.display()
-                );
-                std::process::exit(1);
-            }
-        };
-
-        let child_stdin = child.stdin.take().expect("piped child stdin");
-        let child_stdout = child.stdout.take().expect("piped child stdout");
-
-        #[cfg(windows)]
-        win_stdio_relay::pump_mcp_stdio(child_stdin, child_stdout);
-
-        #[cfg(not(windows))]
-        {
-            let mut cin = child_stdin;
-            let mut cout = child_stdout;
-            std::thread::spawn(move || {
-                let mut stdin = std::io::stdin();
-                let mut buf = [0u8; 8192];
-                while let Ok(n) = stdin.read(&mut buf) {
-                    if n == 0 || cin.write_all(&buf[..n]).is_err() {
-                        break;
-                    }
-                }
-            });
-            let _ = std::io::copy(&mut cout, &mut std::io::stdout());
-        }
-
-        let code = child.wait().ok().and_then(|s| s.code()).unwrap_or(0);
-        std::process::exit(code);
+        run_mcp_over_loopback_tcp(cmd, &node_bin);
     }
 
     cmd.stdin(Stdio::inherit())

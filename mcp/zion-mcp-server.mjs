@@ -21,6 +21,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -2846,13 +2847,17 @@ async function executeTool(name, args = {}) {
 // ============================================================================
 let useContentLengthFraming = false;
 
+const tcpRelayPort = Number(process.env.ZION_MCP_STDIO_TCP_PORT || 0);
+const tcpRelayToken = process.env.ZION_MCP_STDIO_TCP_TOKEN || '';
+let activeOutputStream = process.stdout;
+
 function writeRpcMessage(obj) {
   const json = JSON.stringify(obj);
   if (useContentLengthFraming) {
     const byteLen = Buffer.byteLength(json, 'utf8');
-    process.stdout.write(`Content-Length: ${byteLen}\r\n\r\n${json}`);
+    activeOutputStream.write(`Content-Length: ${byteLen}\r\n\r\n${json}`);
   } else {
-    process.stdout.write(`${json}\n`);
+    activeOutputStream.write(`${json}\n`);
   }
 }
 
@@ -2861,7 +2866,10 @@ async function handleRpcRequest(msg) {
   const { id, method, params } = msg;
 
   if (method === '__zion_eof__') {
-    await new Promise((r) => process.stdout.write('', () => r()));
+    await new Promise((r) => activeOutputStream.write('', () => r()));
+    if (activeOutputStream !== process.stdout && typeof activeOutputStream.end === 'function') {
+      await new Promise((r) => activeOutputStream.end(() => r()));
+    }
     process.exit(0);
   }
 
@@ -3074,7 +3082,7 @@ function enqueueRpcRequest(parsed) {
     .catch(() => {});
 }
 
-process.stdin.on('data', (chunk) => {
+function onIncomingChunk(chunk) {
   incomingBuffer = Buffer.concat([incomingBuffer, chunk]);
 
   while (incomingBuffer.length > 0) {
@@ -3114,7 +3122,7 @@ process.stdin.on('data', (chunk) => {
       }
     }
   }
-});
+}
 
 let stdinClosed = false;
 function handleStdinClosed() {
@@ -3130,15 +3138,34 @@ function handleStdinClosed() {
     }
   }
   rpcExecutionChain.finally(() => {
-    setTimeout(() => process.exit(0), 20);
+    if (activeOutputStream !== process.stdout && typeof activeOutputStream.end === 'function') {
+      activeOutputStream.end(() => setTimeout(() => process.exit(0), 10));
+    } else {
+      setTimeout(() => process.exit(0), 20);
+    }
   });
 }
 
-process.stdin.on('end', handleStdinClosed);
-process.stdin.on('close', handleStdinClosed);
-process.stdin.on('error', (err) => {
-  if (err && err.code !== 'EOF' && err.code !== 'EPIPE') {
-    process.stderr.write(`[zion-mcp] stdin error: ${err.code || err.message}\n`);
-  }
-  handleStdinClosed();
-});
+if (tcpRelayPort > 0) {
+  const sock = net.createConnection({ host: '127.0.0.1', port: tcpRelayPort }, () => {
+    if (tcpRelayToken) {
+      sock.write(`ZION_HELLO ${tcpRelayToken}\n`);
+    }
+  });
+  sock.setNoDelay(true);
+  activeOutputStream = sock;
+  sock.on('data', onIncomingChunk);
+  sock.on('end', handleStdinClosed);
+  sock.on('close', handleStdinClosed);
+  sock.on('error', () => process.exit(1));
+} else {
+  process.stdin.on('data', onIncomingChunk);
+  process.stdin.on('end', handleStdinClosed);
+  process.stdin.on('close', handleStdinClosed);
+  process.stdin.on('error', (err) => {
+    if (err && err.code !== 'EOF' && err.code !== 'EPIPE') {
+      process.stderr.write(`[zion-mcp] stdin error: ${err.code || err.message}\n`);
+    }
+    handleStdinClosed();
+  });
+}
